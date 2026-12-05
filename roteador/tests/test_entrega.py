@@ -53,14 +53,19 @@ class EntregasValidas(CenarioDeEntrega):
         validada = self.assertValida(reprovada(), esperado_da_conferencia())
         self.assertEqual(validada["devolver_para"], ["T-001"])
 
-    def test_pedido_de_pesquisador_e_de_depurador(self):
+    def test_pedido_de_pesquisador(self):
         self.md(PEDIDO)
-        self.md(PEDIDO_2)
-        pedidos = [
-            {"agente": "pesquisador", "detalhes": PEDIDO},
-            {"agente": "depurador", "detalhes": PEDIDO_2},
-        ]
+        pedidos = [{"agente": "pesquisador", "detalhes": PEDIDO}]
         validada = self.assertValida(das_tarefas(pedidos=pedidos), esperado_das_tarefas())
+        self.assertEqual(validada["pedidos"], pedidos)
+
+    def test_pedido_de_depurador_vale_no_no_consulta(self):
+        # D1 (2d-4b): só o nó `consulta`, que leva a tarefa, pede o Depurador.
+        # D1 (2d-4b): only the `consulta` node, which carries the task, requests the Debugger.
+        self.md(PEDIDO_2)
+        pedidos = [{"agente": "depurador", "detalhes": PEDIDO_2}]
+        consulta = do_executor(no="consulta", agente="orquestrador", pedidos=pedidos)
+        validada = self.assertValida(consulta, esperado(no="consulta", agente="orquestrador"))
         self.assertEqual(validada["pedidos"], pedidos)
 
     def test_campos_opcionais_ausentes_valem_vazios(self):
@@ -359,6 +364,12 @@ class Pedidos(CenarioDeEntrega):
         pedido = [{"agente": "depurador", "detalhes": PEDIDO}]
         self.recusa(pedido, ["pedidos[0].agente"], do_executor(), esperado())
 
+    def test_o_no_tarefas_nao_pede_o_depurador(self):
+        # D1 (2d-4b): o Orquestrador no `tarefas` não tem tarefa para passar ao `depuracao`.
+        # D1 (2d-4b): the Orchestrator at `tarefas` has no task to pass to `depuracao`.
+        self.md(PEDIDO)
+        self.recusa([{"agente": "depurador", "detalhes": PEDIDO}], ["pedidos[0].agente"])
+
     def test_no_que_nao_permite_pedido_nenhum(self):
         pedido = [{"agente": "pesquisador", "detalhes": PEDIDO}]
         self.recusa(pedido, ["pedidos[0].agente"], da_conferencia(), esperado_da_conferencia())
@@ -401,11 +412,15 @@ class Pedidos(CenarioDeEntrega):
         self.recusa([{"agente": "pesquisador", "detalhes": caminho}], ["pedidos[0].detalhes"])
 
     def test_erro_no_detalhes_do_segundo_pedido_aponta_o_indice(self):
+        # Nenhum nó pede dois agentes diferentes (D1): o segundo pedido repete o agente, e o erro
+        # dos detalhes vem com o índice dele.
+        # No node requests two different agents (D1): the second request repeats the agent, and
+        # the details error comes with its index.
         pedidos = [
             {"agente": "pesquisador", "detalhes": PEDIDO},
-            {"agente": "depurador", "detalhes": ".orquestra/falta.md"},
+            {"agente": "pesquisador", "detalhes": ".orquestra/falta.md"},
         ]
-        self.recusa(pedidos, ["pedidos[1].detalhes"])
+        self.recusa(pedidos, ["pedidos[1].agente", "pedidos[1].detalhes"])
 
 
 if __name__ == "__main__":

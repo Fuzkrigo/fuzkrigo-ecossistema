@@ -25,7 +25,7 @@ VEREDITO = ("aprovado", "reprovado", "precisa_de_voce")
 ESPERADO = {
     "spec": (("analista-spec",), CONCLUIDO, False, ("pesquisador",)),
     "contrato": (("arquiteto",), CONCLUIDO, False, ("pesquisador",)),
-    "tarefas": (("orquestrador",), CONCLUIDO, False, ("pesquisador", "depurador")),
+    "tarefas": (("orquestrador",), CONCLUIDO, False, ("pesquisador",)),
     "testes-aceite": (("qa",), CONCLUIDO, False, ("pesquisador",)),
     "executor": (("frontend", "backend", "dados"), COM_BLOQUEIO, True, ("pesquisador",)),
     "integracao": (("integrador",), COM_BLOQUEIO, False, ()),
@@ -36,13 +36,16 @@ ESPERADO = {
     "documentacao": (("documentacao",), CONCLUIDO, False, ("pesquisador",)),
     "depuracao": (("depurador",), CONCLUIDO, True, ("pesquisador",)),
     "pesquisa": (("pesquisador",), CONCLUIDO, False, ()),
+    # D1 (2d-4b): a consulta do Orquestrador tem tarefa e é quem pede o Depurador.
+    # D1 (2d-4b): the Orchestrator consultation has a task and is who requests the Debugger.
+    "consulta": (("orquestrador",), CONCLUIDO, True, ("depurador",)),
 }
 
 
 class NosDoRepositorio(unittest.TestCase):
     """O arquivo real / The real file."""
 
-    def test_carrega_os_treze_nos_da_tabela(self):
+    def test_carrega_os_catorze_nos_da_tabela(self):
         carregados = nos.carregar(RAIZ, CATALOGO)
         self.assertEqual(set(carregados), set(ESPERADO))
 
@@ -87,7 +90,7 @@ class RegrasDoCarregador(unittest.TestCase):
         return dados
 
     def test_o_arquivo_sem_alteracao_carrega(self):
-        self.assertEqual(len(self.carregar(dados_dos_nos())), 13)
+        self.assertEqual(len(self.carregar(dados_dos_nos())), 14)
 
     def test_nome_de_no_fora_da_regra(self):
         for nome in ("testes_aceite", "-spec", "", "a" * 33, "no com espaco", "nó"):

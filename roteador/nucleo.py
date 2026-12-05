@@ -12,12 +12,18 @@ delivery and the questions to the user at the limits. Everything outside (window
 terminal, clock) comes in through an interface. Every decision is recorded in the state
 before the next effect.
 """
-from pathlib import Path
-
 from roteador import espera
 from roteador.ambiente import Ambiente
 from roteador.entrega import texto_dos_erros
+from roteador.executores import Executores
+from roteador.fechamento import Fechamento
+from roteador.intervencoes import Intervencoes
 from roteador.janelas import Janelas
+from roteador.juncao import Juncao
+from roteador.pedidos import Pedidos
+from roteador.retomada import Retomada
+from roteador.saida import Saida
+from roteador.validacao import Validacao
 from roteador.voltas import Voltas
 
 FIM = "fim"
@@ -26,22 +32,23 @@ TITULO_DO_PRAZO = "Prazo estourado"
 TITULO_DAS_INVALIDAS = "Entregas inválidas seguidas"
 
 
-class NaoImplementado(NotImplementedError):
-    """Parte do fluxo que é do 2d-4b; falha claro em vez de seguir errado.
-    Part of the flow that belongs to 2d-4b; fails clearly instead of going on wrong."""
-
-
-def _nao_implementado(o_que):
-    return NaoImplementado(f"{o_que} é do 2d-4b e ainda não existe")
-
-
 class Roteador:
     def __init__(self, issue, repo, catalogo, nos, grafo, estado, adaptador, git,
                  planejador, interface, relogio, raiz_textos, home):
         self.amb = Ambiente(issue, repo, catalogo, nos, grafo, estado, adaptador, git,
                             planejador, interface, relogio, raiz_textos, home)
-        self.janelas = Janelas(self.amb)
-        self.voltas = Voltas(self.amb, self.janelas)
+        amb = self.amb
+        self.janelas = Janelas(amb)
+        self.voltas = Voltas(amb, self.janelas)
+        self.fechamento = Fechamento(amb, self.janelas)
+        self.pedidos = Pedidos(amb, self.janelas)
+        self.executores = Executores(amb, self.janelas, self.voltas, self._avancar)
+        self.intervencoes = Intervencoes(amb, self.janelas, self.voltas, self.executores)
+        self.validacao = Validacao(amb, self.janelas, self._avancar)
+        self.juncao = Juncao(amb, self.janelas, self._avancar)
+        self.saida = Saida(amb, self.voltas)
+        self.retomada = Retomada(amb, self.janelas)
+        self._conferido = False
 
     @property
     def etapa(self):
@@ -80,12 +87,19 @@ class Roteador:
         d = self.amb.d
         if d["parada"] is not None or d["etapa"] == FIM:
             return False
+        if d["acao"] is not None:
+            self.retomada.resolver_acao()
+            return d["parada"] is None
+        if not self._conferido:
+            self._conferido = self.retomada.conferir_janelas()
+            if not self._conferido:
+                return False
         if self.janelas.enviar_pendentes():
             return True
         if d["esperando"]:
             self._esperar()
         else:
-            self._iniciar_etapa()
+            self._continuar_etapa()
         return d["parada"] is None
 
     # -- espera e entregas / waiting and deliveries --
@@ -148,56 +162,58 @@ class Roteador:
         return True
 
     def _aceitar(self, job, janela, entrega):
+        """Uma entrega válida. Pedido e pergunta ao usuário vêm antes do destino do nó.
+        A valid delivery. A request and a question to the user come before the node's destination."""
         amb, d = self.amb, self.amb.d
         if job["janela"] in d["erros_de_entrega"]:
             d["erros_de_entrega"][job["janela"]] = 0
         amb.evento("entrega", no=job["no"], agente=job["agente"], tarefa=job["tarefa"],
                    rodada=job["rodada"], status=entrega["status"], resumo=entrega["resumo"])
-        if entrega["status"] in ("bloqueado", "precisa_de_voce") or entrega["pedidos"]:
-            raise _nao_implementado(f"tratar status {entrega['status']} e pedidos")
-        if entrega["status"] == "reprovado":
+        if entrega["pedidos"]:
+            self.pedidos.abrir(job, janela, entrega)
+        elif entrega["status"] == "precisa_de_voce":
+            self.intervencoes.precisa_de_voce(job, janela, entrega)
+        elif entrega["status"] == "bloqueado":
+            self.intervencoes.bloqueado(job, janela, entrega)
+        else:
+            self._entrega_final(job, janela, entrega)
+
+    def _entrega_final(self, job, janela, entrega):
+        """Para onde vai a entrega: pedido atendido, consulta, bloqueio, volta ou o fluxo normal.
+        Where the delivery goes: request served, consultation, block, give-back or the normal flow."""
+        grupo = self.pedidos.grupo_de(job)
+        if grupo:
+            concluido = self.pedidos.atendido(job, janela, grupo, entrega)
+            if concluido and concluido["destino"] == "consulta":
+                self.voltas.consulta_respondida(concluido)
+        elif self.intervencoes.no_do_contrato(job):
+            self.intervencoes.contrato_entregue(job)
+            self.fechamento.entrega_final(job)
+        elif job["no"] == "consulta":
+            self.voltas.consulta_entregue(job)
+        elif entrega["status"] == "reprovado":
             self.voltas.por_reprovacao(job, janela, entrega)
-        elif d["etapa"] == "executores":
-            self._executor_entregou(job, janela)
+        elif job["no"] == "executor":
+            self.executores.entregou(job, janela)
         else:
-            d["esperando"].remove(job)
-            self._avancar()
+            self._concluir_no(job, entrega)
 
-    # -- executores / executors --
-
-    def _executor_entregou(self, job, janela):
-        amb, d = self.amb, self.amb.d
-        faixa, tarefa = janela["faixa"], job["tarefa"]
-        dados = d["faixas"][faixa]
-        problemas = amb.git.conferir_faixa(faixa, tuple(dados["feitas"] + [tarefa]))
-        if problemas:
-            amb.evento("problema_de_faixa", faixa=faixa, tarefa=tarefa)
-            self.voltas.por_faixa(job, janela, problemas)
-            return
-        dados["fila"].remove(tarefa)
-        dados["feitas"].append(tarefa)
-        dados["relatorios"].pop(tarefa, None)
-        d["esperando"].remove(job)
-        if dados["fila"]:
-            self._despachar_proxima(faixa)
-        elif not d["esperando"]:
-            self._avancar()
-        else:
-            amb.salvar()
-
-    def _despachar_proxima(self, faixa):
+    def _concluir_no(self, job, entrega):
+        """A entrega final de um nó que não é de executor: fecha a janela e avança a etapa.
+        O Integrador não avança: a junção roda de novo.
+        The final delivery of a non-executor node: closes the window and advances the step.
+        The Integrator does not advance: the join runs again."""
         d = self.amb.d
-        dados = d["faixas"][faixa]
-        tarefa = dados["fila"][0]
-        relatorio = dados["relatorios"].get(tarefa)
-        if relatorio:
-            motivo, relatorios = "volta", (relatorio,)
+        d["esperando"].remove(job)
+        if entrega["status"] == "aprovado":
+            d["reprovacoes"] = {}
+            if job["no"] == self.amb.grafo.executores_ao_aprovar:
+                self.fechamento.executores()
+        self.fechamento.entrega_final(job)
+        if job["no"] == "integracao":
+            self.amb.salvar()
         else:
-            motivo, relatorios = ("tarefa_seguinte" if dados["feitas"] else "inicial"), ()
-        self.janelas.preparar_rodada(
-            f"executor-{faixa}", dados["agente"], "executor", tarefa, Path(dados["worktree"]),
-            faixa, motivo, relatorios,
-        )
+            self._avancar()
 
     # -- etapas / steps --
 
@@ -209,30 +225,54 @@ class Roteador:
         else:
             proxima = grafo.seguinte(d["etapa"]) or FIM
         d["etapa"], d["fase"] = proxima, "inicio"
+        if proxima == FIM:
+            self.fechamento.fim_da_issue()
         self.amb.salvar()
 
-    def _iniciar_etapa(self):
+    def _continuar_etapa(self):
+        """Sem nada esperando: começa a etapa nova ou retoma a que parou numa pergunta.
+        Nothing waiting: starts the new step or resumes the one that stopped at a question."""
         amb, d = self.amb, self.amb.d
-        if d["fase"] != "inicio":
-            raise RuntimeError(f"estado incoerente: etapa {d['etapa']} em andamento sem nada esperando")
         nome = d["etapa"]
-        etapa = amb.grafo.etapas[nome]
         repetida = nome in d["snapshots"]
-        d["fase"] = "andamento"
-        amb.evento("etapa", etapa=nome)
-        amb.salvar()
-        d["snapshots"][nome] = amb.git.snapshot(nome)
-        amb.salvar()
+        if d["fase"] == "inicio":
+            d["fase"] = "andamento"
+            amb.evento("etapa", etapa=nome)
+            amb.salvar()
+            d["snapshots"][nome] = amb.git.snapshot(nome)
+            amb.salvar()
+        elif amb.grafo.etapas[nome].tipo == "agente" and nome != "documentacao":
+            raise RuntimeError(f"estado incoerente: etapa {nome} em andamento sem nada esperando")
+        self._executar_etapa(nome, repetida)
+
+    def _executar_etapa(self, nome, repetida):
+        etapa = self.amb.grafo.etapas[nome]
         if nome == "validar-faixas":
-            self._validar_faixas()
+            self.validacao.executar()
         elif nome == "executores":
-            self._iniciar_executores()
+            self.executores.iniciar()
         elif nome == "juncao":
-            self._juntar()
-        elif etapa.tipo == "agente" and not etapa.condicao:
-            self._iniciar_agente(etapa, repetida)
+            self.juncao.executar()
+        elif nome == "documentacao":
+            self._documentacao()
+        elif nome == "gate":
+            if self.saida.gate():
+                self._avancar()
+        elif nome == "commits":
+            if self.saida.commits():
+                self._avancar()
         else:
-            raise _nao_implementado(f"a etapa {nome}")
+            self._iniciar_agente(etapa, repetida)
+
+    def _documentacao(self):
+        """D3: a pergunta primeiro; com 'sim' o agente de documentação roda / D3: the question first; with 'sim' the documentation agent runs."""
+        resposta = self.saida.documentacao()
+        if resposta == "nao":
+            self._avancar()
+        elif resposta == "sim":
+            etapa = self.amb.grafo.etapas["documentacao"]
+            agente = self.amb.nos[etapa.no].agentes[0]
+            self._iniciar_agente(etapa, self.amb.d["rodadas"].get(f"{agente}|", 0) > 0)
 
     def _iniciar_agente(self, etapa, repetida):
         agente = self.amb.nos[etapa.no].agentes[0]
@@ -240,46 +280,3 @@ class Roteador:
             agente, agente, etapa.no, None, self.amb.worktree_da_issue, None,
             "de_novo" if repetida else "inicial",
         )
-
-    def _validar_faixas(self):
-        """Lê o plano e segue. Na 4a não há pergunta; a validação com o usuário (R13) é do 2d-4b.
-        Reads the plan and goes on. In 4a there is no question; user validation (R13) is 2d-4b."""
-        amb = self.amb
-        amb.plano = amb.planejador.ler_plano(amb.worktree_da_issue)
-        amb.d["plano"] = amb.plano.para_dict()
-        amb.evento("plano", tarefas=len(amb.plano.tarefas), faixas=len(amb.plano.faixas))
-        self._avancar()
-
-    def _iniciar_executores(self):
-        amb, d = self.amb, self.amb.d
-        if not d["faixas"]:
-            pastas = amb.git.preparar_faixas(amb.plano)
-            self._registrar_faixas(pastas)
-        elif d["volta_ativa"]:
-            for faixa, dados in d["faixas"].items():
-                if dados["fila"]:
-                    pasta = amb.git.preparar_volta(faixa)
-                    amb.estado.conferir_worktree(pasta)
-                    dados["worktree"] = str(pasta)
-        amb.salvar()
-        for faixa, dados in d["faixas"].items():
-            if dados["fila"]:
-                self._despachar_proxima(faixa)
-
-    def _registrar_faixas(self, pastas):
-        amb = self.amb
-        if set(pastas) != set(amb.plano.faixas):
-            raise RuntimeError("o git devolveu worktrees para faixas diferentes das do plano")
-        for faixa, pasta in pastas.items():
-            amb.estado.conferir_worktree(pasta)
-            amb.d["faixas"][faixa] = {
-                "agente": amb.plano.agente_da_faixa(faixa), "worktree": str(pasta),
-                "fila": list(amb.plano.faixas[faixa]), "feitas": [], "relatorios": {},
-            }
-
-    def _juntar(self):
-        conflitos = self.amb.git.juntar()
-        if conflitos:
-            raise _nao_implementado("o Integrador na junção com conflito")
-        self.amb.evento("juncao", conflitos=0)
-        self._avancar()
