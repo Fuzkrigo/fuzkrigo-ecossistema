@@ -308,7 +308,10 @@ class EntregaInvalida(Base):
         )
         self.assertEqual(self.c.grafo.limites.erros_de_entrega_seguidos, 3)
         self.c.rodar_ate("juncao")
-        sequencia = [e["tipo"] for e in self.c.eventos() if e["tipo"] in ("entrega_invalida", "pergunta")]
+        # A validação das faixas (R13) também grava uma `pergunta`; só a das inválidas entra aqui.
+        # The lane validation (R13) also records a `pergunta`; only the invalid-deliveries one counts here.
+        sequencia = [e["tipo"] for e in self.c.eventos()
+                     if e["tipo"] == "entrega_invalida" or (e["tipo"] == "pergunta" and "inválidas" in e["titulo"])]
         self.assertEqual(sequencia, ["entrega_invalida"] * 2 + ["pergunta"] + ["entrega_invalida"] * 3
                          + ["pergunta", "entrega_invalida"])
         self.assertInterfaceSemSobras()
@@ -352,8 +355,12 @@ class PrazoEstourado(Base):
         self.assertEqual(list(opcoes), ["esperar", "parar"])
         self.assertTrue(any("analista-spec" in linha for linha in linhas))
         self.assertInterfaceSemSobras()
-        self.assertEqual(len([e for e in self.c.eventos() if e["tipo"] == "prazo"]), 1)
-        self.assertFalse(any(op[0] == "fechar" for op in self.c.adaptador.operacoes))
+        tipos = [e["tipo"] for e in self.c.eventos()]
+        self.assertEqual(tipos.count("prazo"), 1)
+        # Fechar só depois da entrega final do nó (R15), nunca por causa do prazo.
+        # Closing only after the node final delivery (R15), never because of the deadline.
+        self.assertLess(tipos.index("prazo"), tipos.index("entrega"))
+        self.assertLess(tipos.index("entrega"), tipos.index("fechou"))
 
     def test_antes_do_prazo_nao_pergunta(self):
         self.cenario(roteiro={("spec", "analista-spec", None, 1): depois(1400, ok())})
@@ -457,14 +464,6 @@ class EstadoDeOutraOrigem(Base):
         self.c.git.issue = self.c.git.raiz / "outra-worktree"
         with self.assertRaisesRegex(EstadoInvalido, "outra worktree"):
             self.c.novo_roteador()
-
-
-class AindaNaoImplementado(Base):
-    def test_o_que_e_do_2d_4b_falha_claro_em_vez_de_seguir_errado(self):
-        from roteador.nucleo import NaoImplementado
-        self.cenario(roteiro={("spec", "analista-spec", None, 1): ok(status="precisa_de_voce")})
-        with self.assertRaises(NaoImplementado):
-            self.c.rodar_ate("contrato")
 
 
 if __name__ == "__main__":
