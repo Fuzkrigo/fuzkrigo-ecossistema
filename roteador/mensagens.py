@@ -37,6 +37,30 @@ MOTIVOS = {
     "volta": (
         "Esta tarefa voltou. Leia os relatórios abaixo, corrija o que eles apontam e entregue de novo."
     ),
+    "pedido": (
+        "Outro agente pediu a sua ajuda. Leia o pedido abaixo, faça o que o seu papel manda e "
+        "grave o relatório pedido."
+    ),
+    "pedido_atendido": (
+        "Os pedidos que você fez foram atendidos. Leia os relatórios abaixo e continue o seu trabalho."
+    ),
+    "consulta": (
+        "Esta tarefa reprovou em seguida mais de uma vez. Leia o relatório abaixo e decida: se a causa "
+        "não está clara, peça o Depurador no campo pedidos; senão, conclua e o executor corrige."
+    ),
+    "resposta": "O usuário respondeu. Leia a resposta abaixo e continue o seu trabalho.",
+    "contrato": (
+        "Um agente ficou bloqueado pelo contrato. Leia o relatório abaixo e ajuste o design.md."
+    ),
+    "testes": (
+        "O contrato mudou por causa de um bloqueio. Leia o relatório abaixo e ajuste os testes de aceite."
+    ),
+    "conflito": (
+        "Ao juntar as faixas, os arquivos listados abaixo ficaram em conflito. Resolva só eles e entregue."
+    ),
+    "reaberta": (
+        "A janela anterior se perdeu. Leia os relatórios abaixo e retome o trabalho desta rodada do começo."
+    ),
 }
 # Entradas padrão de cada nó, relativas à worktree do agente. Onde `spec.md`, `design.md` e
 # `tasks.md` moram de fato é decisão do planejador (2d-6 e 2d-7); troque aqui quando ela vier.
@@ -51,6 +75,8 @@ ENTRADAS = {
     "revisao": ("spec.md", "design.md", "tasks.md"),
     "seguranca": ("spec.md", "design.md", "tasks.md"),
     "docstrings": ("tasks.md",), "documentacao": ("spec.md", "design.md", "tasks.md"),
+    "pesquisa": (), "depuracao": ("spec.md", "design.md", "tasks.md"),
+    "consulta": ("spec.md", "design.md", "tasks.md"),
 }
 
 
@@ -118,6 +144,12 @@ def arquivo_de_resposta(r):
     return f"{PASTA_DAS_RESPOSTAS}/{r._base}.md"
 
 
+def arquivo_do_gate(k):
+    if not isinstance(k, int) or isinstance(k, bool) or k < 1:
+        raise MensagemInvalida("k: deve ser um inteiro a partir de 1")
+    return f"{PASTA_DAS_INSTRUCOES}/gate-r{k}.md"
+
+
 def _linha(r, verbo, arquivo):
     linha = f"Leia {arquivo} e {verbo}. Grave a entrega em {r.entrega}."
     if len(linha) > TAMANHO_MAXIMO_DO_PROMPT:
@@ -153,9 +185,11 @@ def _lista(itens, padrao=None, maximo=None):
     return resultado
 
 
-def instrucao(r, motivo, entradas, relatorios):
-    """O conteúdo do arquivo de instrução da rodada; nenhum texto de agente entra.
-    The round's instruction file content; no agent text enters."""
+def instrucao(r, motivo, entradas, relatorios, conflitos=()):
+    """O conteúdo do arquivo de instrução da rodada; nenhum texto de agente entra. Os arquivos em
+    conflito vêm do git, de nomes que o agente escolhe: cada um passa por `linha_segura` (I8).
+    The round's instruction file content; no agent text enters. The conflicting files come from
+    git, from names the agent picks: each one goes through `linha_segura` (I8)."""
     if motivo not in MOTIVOS:
         raise MensagemInvalida(f"motivo desconhecido: {motivo!r}")
     partes = [
@@ -167,8 +201,33 @@ def instrucao(r, motivo, entradas, relatorios):
     partes += [f"- {item}" for item in _lista(entradas, PADRAO_DA_ENTRADA)] or ["- (nenhuma)"]
     partes += ["", "## Relatórios a ler"]
     partes += [f"- {item}" for item in _lista(relatorios, maximo=LIMITE_DO_RELATORIO)] or ["- (nenhum)"]
+    if conflitos:
+        partes += ["", "## Arquivos em conflito"] + [f"- {linha_segura(item, 200)}" for item in conflitos]
     partes += ["", "## Entrega", f"Grave a entrega, e só ela, em `{r.entrega}`. Não escolha outro nome.", ""]
     return "\n".join(partes)
+
+
+def resposta(r, texto):
+    """O arquivo com a resposta do usuário. O texto é do usuário, digitado no terminal do roteador;
+    o cabeçalho diz de que rodada ele é, porque a linha digitada só cita este arquivo.
+    The file with the user's answer. The text is the user's, typed in the router terminal; the
+    header says which round it belongs to, because the typed line only cites this file."""
+    partes = ["# Resposta do usuário", "", f"Issue: {r.issue}", f"Nó: {r.no}", f"Agente: {r.agente}"]
+    if r.tarefa:
+        partes.append(f"Tarefa: {r.tarefa}")
+    partes += [
+        f"Rodada: {r.rodada}", "", "## Resposta", str(texto).strip(), "", "## Entrega",
+        f"Grave a entrega, e só ela, em `{r.entrega}`. Não escolha outro nome.", "",
+    ]
+    return "\n".join(partes)
+
+
+def relatorio_do_gate(linhas):
+    """O relatório do Gate que falhou. A saída vem de dentro da caixa: cada linha já chega limpa.
+    The failed Gate report. The output comes from inside the jail: each line arrives cleaned."""
+    corpo = ["# Saída do Gate", "", "O Gate (`audit --ci`) saiu com falha. O fim da saída:", ""]
+    corpo += [f"    {linha}" for linha in linhas]
+    return "\n".join([*corpo, "", "Corrija o que a saída aponta e entregue de novo.", ""])
 
 
 def relatorio_de_faixa(problemas):

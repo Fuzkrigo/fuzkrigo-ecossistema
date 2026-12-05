@@ -36,14 +36,42 @@ def _espera():
     return {
         "janela": str, "no": str, "agente": str, "tarefa": (OPCIONAL, str), "rodada": int,
         "linha": (OPCIONAL, str), "invalida": (OPCIONAL, (LISTA, int)),
+        "vista": (OPCIONAL, {"assinatura": (LISTA, int), "desde": float}),
     }
 
 
 def _faixa():
     return {
         "agente": str, "worktree": str, "fila": (LISTA, str), "feitas": (LISTA, str),
-        "relatorios": (MAPA, str),
+        "relatorios": (MAPA, (LISTA, str)),
     }
+
+
+def _grupo_de_pedidos():
+    """Quem pediu, quais pedidos ainda não entregaram e os relatórios que já chegaram.
+    Who asked, which requests have not delivered yet and the reports that already arrived."""
+    return {
+        "de": str, "no": str, "agente": str, "tarefa": (OPCIONAL, str), "rodada": int,
+        "destino": str, "pendentes": (LISTA, str), "relatorios": (LISTA, str),
+    }
+
+
+def _consulta():
+    return {
+        "origem": str, "tarefas": (LISTA, str), "relatorio": str, "fila": (LISTA, str),
+        "diagnosticos": (MAPA, (LISTA, str)),
+    }
+
+
+def _bloqueio():
+    return {
+        "agente": str, "no": str, "tarefa": (OPCIONAL, str), "faixa": (OPCIONAL, str),
+        "janela": str, "relatorio": str, "fase": str,
+    }
+
+
+def _acao():
+    return {"tipo": str, "janela": str}
 
 
 def _plano():
@@ -60,7 +88,9 @@ ESQUEMA = {
     "janelas": (MAPA, _janela()), "esperando": (LISTA, _espera()),
     "rodadas": (MAPA, int), "voltas": (MAPA, int), "limites_extra": (MAPA, int),
     "reprovacoes": (MAPA, int), "erros_de_entrega": (MAPA, int),
-    "rodadas_com_pedido": (MAPA, int), "pedidos": list,
+    "rodadas_com_pedido": (MAPA, int), "pedidos": (LISTA, _grupo_de_pedidos()),
+    "consulta": (OPCIONAL, _consulta()), "bloqueio": (OPCIONAL, _bloqueio()),
+    "acao": (OPCIONAL, _acao()), "bloco": int,
     "snapshots": (MAPA, str), "pergunta": (OPCIONAL, str), "parada": (OPCIONAL, str),
 }
 
@@ -191,6 +221,7 @@ class Estado:
             "etapa": etapa, "fase": "inicio", "volta_ativa": False, "plano": None, "faixas": {},
             "janelas": {}, "esperando": [], "rodadas": {}, "voltas": {}, "limites_extra": {},
             "reprovacoes": {}, "erros_de_entrega": {}, "rodadas_com_pedido": {}, "pedidos": [],
+            "consulta": None, "bloqueio": None, "acao": None, "bloco": 0,
             "snapshots": {}, "pergunta": None, "parada": None,
         }
         validar(dados)

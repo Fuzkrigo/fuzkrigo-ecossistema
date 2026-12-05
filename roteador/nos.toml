@@ -27,7 +27,7 @@ pedidos = ["pesquisador"]
 agentes = ["orquestrador"]
 status = ["concluido", "precisa_de_voce"]
 tarefa = false
-pedidos = ["pesquisador", "depurador"]
+pedidos = ["pesquisador"]
 
 [nos.testes-aceite]
 agentes = ["qa"]
@@ -88,3 +88,13 @@ agentes = ["pesquisador"]
 status = ["concluido", "precisa_de_voce"]
 tarefa = false
 pedidos = []
+
+# D1 (2d-4b): o Orquestrador, já aberto, é consultado quando uma tarefa reprova em seguida e
+# decide se pede o Depurador. A consulta leva a tarefa, que o `depuracao` exige.
+# D1 (2d-4b): the Orchestrator, already open, is consulted when a task keeps failing and
+# decides whether to request the Debugger. The consultation carries the task `depuracao` needs.
+[nos.consulta]
+agentes = ["orquestrador"]
+status = ["concluido", "precisa_de_voce"]
+tarefa = true
+pedidos = ["depurador"]

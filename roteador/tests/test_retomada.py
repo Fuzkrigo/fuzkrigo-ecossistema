@@ -26,7 +26,10 @@ def normalizado(cenario):
     com quem espera), a `sessao` (sorteada) e a pasta temporária do cenário.
     The state without what varies from one run to the other: `momento` (comes from the clock, which
     moves with whoever waits), `sessao` (drawn at random) and the scenario's temporary folder."""
-    texto = json.dumps(cenario.roteador.dados, sort_keys=True).replace(str(cenario.git.raiz), "<git>")
+    # No JSON a barra invertida do Windows vem escapada; o caminho entra escapado também.
+    # In JSON the Windows backslash comes escaped; the path goes in escaped too.
+    raiz = json.dumps(str(cenario.git.raiz))[1:-1]
+    texto = json.dumps(cenario.roteador.dados, sort_keys=True).replace(raiz, "<git>")
     dados = json.loads(texto)
     for janela in dados["janelas"].values():
         janela.update(momento=None, sessao=None)
