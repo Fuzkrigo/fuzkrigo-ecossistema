@@ -10,7 +10,10 @@ from pathlib import Path
 
 from roteador import mensagens
 from roteador.estado import EstadoInvalido
+from roteador.limpeza import linha_segura
 from roteador.plano import Plano
+
+LIMITE_DA_LINHA = 300
 
 
 class Ambiente:
@@ -29,7 +32,6 @@ class Ambiente:
         self.relogio = relogio
         self.raiz_textos = Path(raiz_textos)
         self.home = Path(home)
-        self.vistas = {}
         self.d = self._carregar()
         self.plano = Plano.de_dict(self.d["plano"]) if self.d["plano"] else None
 
@@ -55,6 +57,14 @@ class Ambiente:
 
     def evento(self, tipo, **campos):
         self.estado.evento(self.relogio.agora(), tipo, **campos)
+
+    def perguntar(self, titulo, linhas, opcoes):
+        """Pergunta ao usuário com todo texto limpo (I8) e registra a resposta no evento.
+        Asks the user with all text cleaned (I8) and records the answer in the event."""
+        limpas = [linha_segura(linha, LIMITE_DA_LINHA) for linha in linhas]
+        resposta = self.interface.perguntar(titulo, limpas, opcoes)
+        self.evento("pergunta", titulo=titulo, resposta=resposta)
+        return resposta
 
     def parar(self, motivo):
         """Grava o motivo e deixa o núcleo parado / Records the reason and leaves the core stopped."""

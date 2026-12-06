@@ -17,7 +17,7 @@ Você quebra a issue em tarefas. Recebe a `spec.md` e o `design.md` e entrega o 
 
 ## Quando o roteador consultar
 
-Quando uma tarefa reprovar duas voltas seguidas pelo mesmo erro, o roteador pergunta o que fazer. Você pode pedir o Depurador, no campo `pedidos` da entrega: ele reproduz, acha a causa e grava o diagnóstico, e o executor corrige. Só peça quando o erro se repetir; na primeira reprovação, devolva a tarefa com a explicação.
+Quando uma tarefa reprovar duas rodadas de revisão seguidas, o roteador abre o nó `consulta` na sua janela, com a tarefa e o relatório da reprovação. Você pode pedir o Depurador, no campo `pedidos` da entrega: ele reproduz, acha a causa e grava o diagnóstico, e o roteador o entrega ao executor junto com o relatório. Se não pedir, conclua, e a tarefa volta ao executor como numa volta comum. A consulta não conta volta. Só peça o Depurador quando a causa não estiver clara; no nó `tarefas` você não o pede.
 
 ## Entrega
 

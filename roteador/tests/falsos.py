@@ -23,6 +23,7 @@ from roteador.tests.apoio import RAIZ
 
 STATUS_PADRAO = {"conferencia": "aprovado", "revisao": "aprovado", "seguranca": "aprovado"}
 STATUS_COM_DETALHES = {"bloqueado", "reprovado", "precisa_de_voce"}
+TITULO_PADRAO_DA_VALIDACAO = "Validar as faixas"
 ROTULOS = ("Issue", "Nó", "Agente", "Tarefa", "Rodada")
 
 
@@ -35,6 +36,25 @@ def plano_padrao():
             "T-003": TarefaDoPlano("frontend", ("web/c.js",)),
         },
         {"api": ("T-001", "T-002"), "tela": ("T-003",)},
+    )
+
+
+def bloco(titulo, *comandos):
+    """Um bloco de commit do git falso / A commit block from the fake git."""
+    from roteador.interfaces import Bloco  # no 2d-4b; fica aqui para só os casos de commit dependerem dele
+    return Bloco(titulo, tuple(comandos))
+
+
+def plano_de_quatro():
+    """Duas faixas e quatro tarefas, para a issue inteira / Two lanes and four tasks, for the whole issue."""
+    return Plano(
+        {
+            "T-001": TarefaDoPlano("backend", ("src/a.py", "tests/test_a.py")),
+            "T-002": TarefaDoPlano("backend", ("src/b.py", "tests/test_b.py")),
+            "T-003": TarefaDoPlano("frontend", ("web/c.js",)),
+            "T-004": TarefaDoPlano("frontend", ("web/d.js",)),
+        },
+        {"api": ("T-001", "T-002"), "tela": ("T-003", "T-004")},
     )
 
 
@@ -62,33 +82,49 @@ class RelogioFalso:
 
 class InterfaceFalsa:
     """Respostas programadas `(trecho do título, chave ou texto)`; pergunta fora do roteiro falha.
-    Programmed answers `(title fragment, key or text)`; a question outside the script fails."""
+    `padrao` (`trecho do título -> chave`) responde sem barulho a perguntas que o caso não quer
+    programar: a resposta não entra em `perguntadas` nem gasta `respostas`. Uma resposta programada
+    para o mesmo título vale mais que o padrão.
+    Programmed answers `(title fragment, key or text)`; a question outside the script fails.
+    `padrao` (`title fragment -> key`) quietly answers questions the case does not want to
+    program: the answer does not enter `perguntadas` nor use up `respostas`. A programmed answer
+    for the same title wins over the default."""
 
-    def __init__(self, *respostas):
+    def __init__(self, *respostas, padrao=None):
         self.respostas = list(respostas)
+        self.padrao = dict(padrao or {})
         self.mostradas = []
         self.perguntadas = []
 
     def mostrar(self, linha):
         self.mostradas.append(linha)
 
+    def _padrao_de(self, titulo):
+        return next((chave for trecho, chave in self.padrao.items() if trecho in titulo), None)
+
     def _proxima(self, titulo):
+        """(resposta, programada) / (answer, programmed)."""
+        if self.respostas and self.respostas[0][0] in titulo:
+            return self.respostas.pop(0)[1], True
+        padrao = self._padrao_de(titulo)
+        if padrao is not None:
+            return padrao, False
         if not self.respostas:
             raise AssertionError(f"pergunta não programada: {titulo!r}")
-        trecho, resposta = self.respostas.pop(0)
-        if trecho not in titulo:
-            raise AssertionError(f"esperava a pergunta {trecho!r}, veio {titulo!r}")
-        return resposta
+        raise AssertionError(f"esperava a pergunta {self.respostas[0][0]!r}, veio {titulo!r}")
 
     def perguntar(self, titulo, linhas, opcoes):
-        resposta = self._proxima(titulo)
-        self.perguntadas.append((titulo, list(linhas), dict(opcoes)))
+        resposta, programada = self._proxima(titulo)
+        if programada:
+            self.perguntadas.append((titulo, list(linhas), dict(opcoes)))
         if resposta not in opcoes:
             raise AssertionError(f"a opção {resposta!r} não existe em {list(opcoes)}")
         return resposta
 
     def pedir_texto(self, titulo):
-        return self._proxima(titulo)
+        if not self.respostas or self.respostas[0][0] not in titulo:
+            raise AssertionError(f"texto não programado: {titulo!r}")
+        return self.respostas.pop(0)[1]
 
 
 class PlanejadorFalso:
@@ -113,6 +149,7 @@ class GitFalso:
         self.problemas = {}
         self.conflitos = []
         self.saidas_do_gate = []
+        self.blocos = []
 
     def worktree_da_issue(self):
         return self.issue
@@ -147,7 +184,7 @@ class GitFalso:
         return self.saidas_do_gate.pop(0) if self.saidas_do_gate else (0, "ok")
 
     def blocos_de_commit(self):
-        return []
+        return list(self.blocos)
 
     def executar_commit(self, bloco):
         self.log.append(("commit", bloco))
@@ -172,6 +209,23 @@ def _texto_da_entrega(fake, ctx, campos):
 def ok(**campos):
     """Entrega válida, com os campos trocados / Valid delivery, with the given fields replaced."""
     return lambda fake, ctx: fake.escrever(ctx, _texto_da_entrega(fake, ctx, campos))
+
+
+def com_detalhes(**campos):
+    """Entrega válida com um `.md` de detalhes gravado ao lado / Valid delivery with a details `.md` beside it."""
+    return lambda fake, ctx: ok(detalhes=fake.gravar_detalhes(ctx), **campos)(fake, ctx)
+
+
+def pede(*agentes, **campos):
+    """Entrega válida com um pedido a cada agente, cada um com o seu `.md` / Valid delivery with a request to each agent."""
+    def acao(fake, ctx):
+        pedidos = []
+        for agente in agentes:
+            relativo = f".orquestra/detalhes/pedido-{agente}-{ctx.no}-{ctx.tarefa or 'issue'}-r{ctx.rodada}.md"
+            fake.gravar_arquivo(ctx, relativo, f"pergunta para {agente}\n")
+            pedidos.append({"agente": agente, "detalhes": relativo})
+        ok(pedidos=pedidos, **campos)(fake, ctx)
+    return acao
 
 
 def invalida(texto="{isto nao e json"):
@@ -252,7 +306,7 @@ class AdaptadorFalso:
 
     def _contexto(self, pasta, instrucao, entrega):
         texto = (pasta / instrucao).read_text(encoding="utf-8") if (pasta / instrucao).exists() else ""
-        if texto.startswith("# Instruções do roteador"):
+        if re.search(r"^Issue: .+$", texto, re.MULTILINE):
             campos = {r: re.search(rf"^{r}: (.+)$", texto, re.MULTILINE) for r in ROTULOS}
             tarefa = campos["Tarefa"].group(1) if campos["Tarefa"] else None
             self.conhecidas[entrega] = (
@@ -281,11 +335,14 @@ class AdaptadorFalso:
         alvo.parent.mkdir(parents=True, exist_ok=True)
         alvo.write_text(texto, encoding="utf-8")
 
-    def gravar_detalhes(self, ctx):
-        relativo = f".orquestra/detalhes/{ctx.no}-{ctx.agente}-{ctx.tarefa or 'issue'}-r{ctx.rodada}.md"
+    def gravar_arquivo(self, ctx, relativo, texto):
         alvo = ctx.pasta / relativo
         alvo.parent.mkdir(parents=True, exist_ok=True)
-        alvo.write_text("detalhes do agente falso\n", encoding="utf-8")
+        alvo.write_text(texto, encoding="utf-8")
+
+    def gravar_detalhes(self, ctx, texto="detalhes do agente falso\n"):
+        relativo = f".orquestra/detalhes/{ctx.no}-{ctx.agente}-{ctx.tarefa or 'issue'}-r{ctx.rodada}.md"
+        self.gravar_arquivo(ctx, relativo, texto)
         return relativo
 
 
@@ -293,7 +350,7 @@ class Cenario:
     """Monta o `Roteador` com todos os falsos, numa pasta temporária.
     Builds the `Roteador` with every fake, in a temporary folder."""
 
-    def __init__(self, teste, plano=None, roteiro=None, respostas=()):
+    def __init__(self, teste, plano=None, roteiro=None, respostas=(), padrao=None):
         pasta = tempfile.TemporaryDirectory()
         teste.addCleanup(pasta.cleanup)
         base = Path(pasta.name).resolve()
@@ -303,7 +360,8 @@ class Cenario:
         self.adaptador = AdaptadorFalso(self.relogio, roteiro)
         self.git = GitFalso(base / "git")
         self.planejador = PlanejadorFalso(plano or plano_padrao())
-        self.interface = InterfaceFalsa(*respostas)
+        padrao = {TITULO_PADRAO_DA_VALIDACAO: "aprovar"} if padrao is None else padrao
+        self.interface = InterfaceFalsa(*respostas, padrao=padrao)
         self.catalogo = catalogo.carregar(RAIZ)
         self.nos = nos.carregar(RAIZ, self.catalogo)
         self.grafo = grafo.carregar(RAIZ, self.nos, self.catalogo)

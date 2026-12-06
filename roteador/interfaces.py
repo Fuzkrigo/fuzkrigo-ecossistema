@@ -8,10 +8,22 @@ Each is a `typing.Protocol`: the core depends on the contract, and the tests bri
 fake versions (`roteador/tests/falsos.py`). The adapter is 2d-5, git and the Gate are
 2d-6 and the planner is 2d-6 and 2d-7. The router terminal is `terminal.py`.
 """
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 from roteador.plano import Plano
+
+
+@dataclass(frozen=True)
+class Bloco:
+    """Um bloco de commit: o título e os comandos prontos para digitar ou executar.
+    O conteúdo real é do 2d-6; o texto vem do git e é limpo antes de aparecer (I8).
+    A commit block: the title and the commands ready to type or run. The real content
+    is 2d-6's; the text comes from git and is cleaned before it shows up (I8)."""
+
+    titulo: str
+    comandos: tuple[str, ...]
 
 
 class Adaptador(Protocol):
@@ -56,9 +68,9 @@ class Git(Protocol):
 
     def gate(self) -> tuple[int, str]: ...
 
-    def blocos_de_commit(self) -> list: ...  # "Bloco": definido no 2d-4b / defined in 2d-4b
+    def blocos_de_commit(self) -> list[Bloco]: ...
 
-    def executar_commit(self, bloco) -> None: ...
+    def executar_commit(self, bloco: Bloco) -> None: ...
 
 
 class Planejador(Protocol):
