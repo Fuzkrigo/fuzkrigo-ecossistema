@@ -166,6 +166,36 @@ class LeituraEGravacao(_Cenario):
         }
         self._recusa(lambda d: {**d, "janelas": {"qa": janela}}, "sobra")
 
+    def test_estado_novo_nao_tem_bloqueio_nem_fila_de_bloqueios(self):
+        dados = self.novo()
+        self.assertIsNone(dados["bloqueio"])
+        self.assertEqual(dados["fila_de_bloqueios"], [])
+
+    def test_bloqueio_em_andamento_e_fila_de_bloqueios_gravam_e_leem_iguais(self):
+        e = self.abrir()
+        dados = self.novo(e)
+        primeiro = {"agente": "backend", "no": "executor", "tarefa": "T-001", "faixa": "api",
+                    "janela": "executor-api", "relatorio": "/x/a.md", "fase": "contrato"}
+        segundo = {**primeiro, "agente": "frontend", "tarefa": "T-003", "faixa": "tela",
+                   "janela": "executor-tela", "relatorio": "/x/b.md"}
+        dados["bloqueio"], dados["fila_de_bloqueios"] = primeiro, [segundo]
+        e.gravar(dados)
+        self.assertEqual(e.ler(), dados)
+
+    def test_item_da_fila_de_bloqueios_com_chave_faltando_diz_o_caminho(self):
+        self._recusa(lambda d: {**d, "fila_de_bloqueios": [{"agente": "backend"}]}, "fila_de_bloqueios[0].no")
+
+    def test_item_da_fila_de_bloqueios_com_tipo_errado_diz_o_caminho(self):
+        item = {"agente": "backend", "no": "executor", "tarefa": "T-001", "faixa": "api",
+                "janela": "executor-api", "relatorio": "/x/a.md", "fase": 3}
+        self._recusa(lambda d: {**d, "fila_de_bloqueios": [item]}, "fila_de_bloqueios[0].fase")
+
+    def test_fila_de_bloqueios_que_nao_e_lista_diz_o_campo(self):
+        self._recusa(lambda d: {**d, "fila_de_bloqueios": "nada"}, "fila_de_bloqueios")
+
+    def test_estado_sem_fila_de_bloqueios_diz_o_campo(self):
+        self._recusa(lambda d: {k: v for k, v in d.items() if k != "fila_de_bloqueios"}, "fila_de_bloqueios")
+
     def test_json_quebrado_e_invalido(self):
         e = self.abrir()
         (e.pasta / "estado.json").write_text("{nao e json", encoding="utf-8")

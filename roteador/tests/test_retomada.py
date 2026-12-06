@@ -10,7 +10,7 @@ import json
 import unittest
 
 from roteador.tests.apoio_issue import assinatura, montar, passos_ate_o_fim
-from roteador.tests.falsos import ok, silencio
+from roteador.tests.falsos import bloco, ok, silencio
 from roteador.tests.test_nucleo_basico import Base
 
 TITULO_DA_ACAO = "Ação não confirmada"
@@ -176,6 +176,49 @@ class AcaoNaoConfirmada(Base):
         digitadas = self.digitar_e_cair("repetir")
         self.assertEqual(len(digitadas), 2)
         self.assertEqual(digitadas[0][1:], digitadas[1][1:])
+
+
+class CommitNaoConfirmado(Base):
+    """A queda dentro de `git.executar_commit`: o falso executa o commit e cai em seguida.
+    The crash inside `git.executar_commit`: the fake runs the commit and crashes right after."""
+
+    def cair_no_commit(self, respostas):
+        self.cenario(respostas=[("Estrutura do projeto", "nao"), *respostas])
+        self.c.git.blocos = [bloco("feat: a", "git commit -m a"), bloco("feat: b", "git commit -m b")]
+        original = self.c.git.executar_commit
+
+        def executa_e_cai(bloco_do_commit):
+            original(bloco_do_commit)
+            raise Queda()
+
+        self.c.git.executar_commit = executa_e_cai
+        with self.assertRaises(Queda):
+            self.c.roteador.rodar()
+        self.c.git.executar_commit = original
+        self.c.roteador = self.c.novo_roteador()
+
+    def commits(self):
+        return [i[1] for i in self.c.git.log if i[0] == "commit"]
+
+    def test_queda_dentro_do_commit_chama_o_usuario_em_vez_de_repetir_o_commit(self):  # L8
+        self.cair_no_commit([("Bloco de commit 1 de 2", "executar"), (TITULO_DA_ACAO, "parar")])
+        self.assertEqual(self.c.roteador.rodar(), "parada")
+        titulo, linhas, opcoes = self.c.interface.perguntadas[-1]
+        self.assertEqual(titulo, TITULO_DA_ACAO)
+        self.assertEqual(list(opcoes), ["repetir", "seguir", "parar"])
+        self.assertEqual(len(self.commits()), 1)
+        self.assertEqual(self.c.roteador.dados["acao"]["tipo"], "commit")
+        self.assertEqual(self.c.roteador.dados["bloco"], 0)
+        self.assertInterfaceSemSobras()
+
+    def test_dar_o_commit_como_feito_segue_para_o_bloco_seguinte_sem_perguntar_o_mesmo_de_novo(self):  # L9
+        self.cair_no_commit([
+            ("Bloco de commit 1 de 2", "executar"), (TITULO_DA_ACAO, "seguir"), ("Bloco de commit 2 de 2", "pular"),
+        ])
+        self.assertEqual(self.c.roteador.rodar(), "concluida")
+        self.assertEqual(self.c.roteador.dados["bloco"], 2)
+        self.assertEqual(len(self.commits()), 1)
+        self.assertInterfaceSemSobras()
 
 
 if __name__ == "__main__":
