@@ -94,7 +94,7 @@ class Roteador:
             self._conferido = self.retomada.conferir_janelas()
             if not self._conferido:
                 return False
-        if self.janelas.enviar_pendentes():
+        if self.intervencoes.iniciar_da_fila() or self.janelas.enviar_pendentes():
             return True
         if d["esperando"]:
             self._esperar()

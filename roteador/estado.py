@@ -90,6 +90,7 @@ ESQUEMA = {
     "reprovacoes": (MAPA, int), "erros_de_entrega": (MAPA, int),
     "rodadas_com_pedido": (MAPA, int), "pedidos": (LISTA, _grupo_de_pedidos()),
     "consulta": (OPCIONAL, _consulta()), "bloqueio": (OPCIONAL, _bloqueio()),
+    "fila_de_bloqueios": (LISTA, _bloqueio()),
     "acao": (OPCIONAL, _acao()), "bloco": int,
     "snapshots": (MAPA, str), "pergunta": (OPCIONAL, str), "parada": (OPCIONAL, str),
 }
@@ -221,7 +222,7 @@ class Estado:
             "etapa": etapa, "fase": "inicio", "volta_ativa": False, "plano": None, "faixas": {},
             "janelas": {}, "esperando": [], "rodadas": {}, "voltas": {}, "limites_extra": {},
             "reprovacoes": {}, "erros_de_entrega": {}, "rodadas_com_pedido": {}, "pedidos": [],
-            "consulta": None, "bloqueio": None, "acao": None, "bloco": 0,
+            "consulta": None, "bloqueio": None, "fila_de_bloqueios": [], "acao": None, "bloco": 0,
             "snapshots": {}, "pergunta": None, "parada": None,
         }
         validar(dados)

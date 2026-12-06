@@ -4,12 +4,14 @@ When the agent needs the user: `precisa_de_voce` and `bloqueado` (R11, R12, D2).
 O roteador mostra o resumo limpo e o caminho dos detalhes; nunca lê o `.md`. A resposta do
 usuário vira arquivo, e o mesmo agente ganha uma rodada nova sem contar volta. No bloqueio do
 executor há uma terceira saída, "contrato": o Arquiteto ajusta o design, o QA ajusta os testes
-de aceite e a tarefa volta ao executor contando uma volta.
+de aceite e a tarefa volta ao executor contando uma volta. Um bloqueio por vez passa pelo
+Arquiteto e pelo QA; os que chegam enquanto um está em andamento esperam em `fila_de_bloqueios`.
 The router shows the cleaned summary and the details path; it never reads the `.md`. The
 user's answer becomes a file, and the same agent gets a new round without counting a give-back.
 When an executor is blocked there is a third way out, "contrato": the Architect adjusts the
 design, the QA adjusts the acceptance tests and the task goes back to the executor, counting
-a give-back.
+a give-back. One block at a time goes through the Architect and the QA; those arriving while
+one is in progress wait in `fila_de_bloqueios`.
 """
 from pathlib import Path
 
@@ -74,12 +76,34 @@ class Intervencoes:
         self.voltas.contar(job["tarefa"], "bloqueio")
         relatorio = str(Path(janela["worktree"]) / entrega["detalhes"])
         d["faixas"][janela["faixa"]]["relatorios"][job["tarefa"]] = [relatorio]
-        d["bloqueio"] = {
+        bloqueio = {
             "agente": job["agente"], "no": job["no"], "tarefa": job["tarefa"], "faixa": janela["faixa"],
             "janela": job["janela"], "relatorio": relatorio, "fase": "contrato",
         }
         d["esperando"].remove(job)
-        self._chamar("contrato", "contrato", relatorio)
+        if d["bloqueio"] is None:
+            self._iniciar(bloqueio)
+        else:
+            d["fila_de_bloqueios"].append(bloqueio)
+            amb.evento("bloqueio_na_fila", tarefa=job["tarefa"])
+            amb.salvar()
+
+    def _iniciar(self, bloqueio):
+        self.amb.d["bloqueio"] = bloqueio
+        self._chamar("contrato", "contrato", bloqueio["relatorio"])
+
+    def iniciar_da_fila(self):
+        """Sem bloqueio em andamento e com fila, começa o próximo; True se começou.
+        Com um só salvamento por transição, uma queda entre dois bloqueios deixa "fila cheia e nada
+        em andamento", que é exatamente o que este método resolve na retomada.
+        With no block in progress and a queue, starts the next; True if it started.
+        With a single save per transition, a crash between two blocks leaves "queue full and nothing
+        in progress", which is exactly what this method resolves on resumption."""
+        d = self.amb.d
+        if d["bloqueio"] is not None or not d["fila_de_bloqueios"]:
+            return False
+        self._iniciar(d["fila_de_bloqueios"].pop(0))
+        return True
 
     def _chamar(self, no, motivo, relatorio):
         agente = self.amb.nos[no].agentes[0]
