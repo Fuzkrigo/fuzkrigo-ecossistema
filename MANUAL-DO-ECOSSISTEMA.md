@@ -789,7 +789,7 @@ A configuração da máquina versionada (`maquina/`) tem a suíte própria, com 
 da raiz com `python3 -m unittest discover -s maquina/tests -v` (`py -3` no Windows). Os 32 do
 `agentes.bash` (atalhos e `gitc`) usam o `git` e precisam do `bash`; sem o `bash`, ficam pulados.
 
-O catálogo, os perfis e o protocolo de entrega da Orquestração v2 (`roteador/`) ficam na suíte própria, com 522 casos, rodada
+O catálogo, os perfis e o protocolo de entrega da Orquestração v2 (`roteador/`) ficam na suíte própria, com 547 casos, rodada
 a partir da raiz com `python3 -m unittest discover -s roteador/tests -t . -v` (`py -3` no Windows). O
 `-t .` é necessário porque a prova da linha de shell importa o `agentes.bash` e a base de testes da
 `maquina/`, e ela precisa do `bash`. A pasta traz o catálogo de agentes, a montagem do texto e da linha de comando de cada um, o protocolo
@@ -798,7 +798,8 @@ e o núcleo do roteador (decisões, estado e retomada): escrita segura em pasta 
 issue fora da caixa, o grafo como dado (`grafo.toml`), as mensagens, as interfaces e o núcleo com o
 caminho feliz, as voltas, a entrega inválida e os prazos. Os fluxos do 2d-4b também estão nele: os
 pedidos ao Pesquisador e ao Depurador, a consulta ao Orquestrador depois de reprovações seguidas
-(nó `consulta`), `precisa_de_voce` e `bloqueado` (com a saída "contrato"), a validação das faixas, a
+(nó `consulta`), `precisa_de_voce` e `bloqueado` (com a saída "contrato", em que um bloqueio por
+vez passa pelo Arquiteto e pelo QA e os demais esperam numa fila), a validação das faixas, a
 junção com o Integrador, o fechamento das janelas, a pergunta da documentação, o Gate e os commits.
 Em qualquer pergunta, "parar" encerra o `rodar()` com as janelas como estão, e rodar de novo
 continua do mesmo ponto; um `Roteador` novo, criado do estado gravado, retoma a issue, e uma ação
