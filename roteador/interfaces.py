@@ -41,11 +41,21 @@ class Adaptador(Protocol):
 
     def pronto(self, ident: str, timeout_s: float) -> bool: ...
 
-    def digitar(self, ident: str, linha: str) -> None: ...
+    def digitar(self, ident: str, linha: str) -> bool:
+        """Digita `linha` e o Enter; False se a plataforma recusou (o Orca, com um menu de
+        permissão ou de confiança na tela, ou com o handle velho). False deixa a linha pendente.
+        Types `linha` and Enter; False if the platform refused (Orca, with a permission or trust
+        menu on screen, or with a stale handle). False leaves the line pending."""
 
     def vivo(self, ident: str) -> bool: ...
 
     def fechar(self, ident: str) -> None: ...
+
+    def causa_da_saida(self, ident: str) -> str | None:
+        """Por que a janela fechou, para o evento `janela_abandonada`: o Orca diz `exited`,
+        `operator_close` ou `desconhecido`; o tmux não sabe e devolve None.
+        Why the window closed, for the `janela_abandonada` event: Orca says `exited`,
+        `operator_close` or `desconhecido`; tmux does not know and returns None."""
 
 
 class Git(Protocol):

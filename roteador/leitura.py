@@ -134,8 +134,9 @@ def _decodificar(dados):
         raise Recusa("arquivo", f"a entrega nao e UTF-8 valido (byte {erro.start}); grave em UTF-8") from erro
 
 
-def _sem_repeticao(pares):
-    """Objeto JSON que recusa chave repetida / JSON object that refuses a repeated key."""
+def sem_repeticao(pares):
+    """Objeto JSON que recusa chave repetida; pública porque o adaptador Orca usa a mesma regra.
+    JSON object that refuses a repeated key; public because the Orca adapter uses the same rule."""
     objeto = {}
     for chave, valor in pares:
         if chave in objeto:
@@ -144,14 +145,15 @@ def _sem_repeticao(pares):
     return objeto
 
 
-def _recusar_constante(nome):
-    """NaN, Infinity e -Infinity não são JSON / NaN, Infinity and -Infinity are not JSON."""
+def recusar_constante(nome):
+    """NaN, Infinity e -Infinity não são JSON; pública pelo mesmo motivo de `sem_repeticao`.
+    NaN, Infinity and -Infinity are not JSON; public for the same reason as `sem_repeticao`."""
     raise ValueError(f"{nome} nao e JSON valido")
 
 
 def _decodificar_json(texto):
     try:
-        dados = json.loads(texto, object_pairs_hook=_sem_repeticao, parse_constant=_recusar_constante)
+        dados = json.loads(texto, object_pairs_hook=sem_repeticao, parse_constant=recusar_constante)
     except (ValueError, RecursionError) as erro:
         # RecursionError: aninhamento fundo cabe em 16 KiB / deep nesting fits in 16 KiB.
         raise Recusa("json", f"a entrega nao e JSON valido: {erro}; corrija e grave de novo") from erro

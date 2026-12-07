@@ -79,7 +79,8 @@ class Retomada:
             amb.parar(f"janela de {job['agente']} fechada sem entrega")
             return False
         janela = d["janelas"][job["janela"]]
-        amb.evento("janela_abandonada", janela=job["janela"], ident=janela["ident"])
+        amb.evento("janela_abandonada", janela=job["janela"], ident=janela["ident"],
+                   causa=amb.adaptador.causa_da_saida(janela["ident"]))
         janela["ident"] = None
         d["esperando"].remove(job)
         self.janelas.nova_rodada(job, janela, "reaberta")
