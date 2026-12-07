@@ -6,13 +6,17 @@ git, planejador, interface com respostas programadas e relógio que só anda qua
 Each case runs an issue with the fakes of `falsos.py`: adapter, scripted agents, git,
 planner, interface with programmed answers and a clock that only moves when told to.
 """
+import os
 import re
 import unittest
 from pathlib import Path
 
-from roteador import entrega, mensagens
+from roteador import caixa, entrega, lancador, mensagens, perfis
 from roteador.estado import EstadoInvalido, EstadoRecusado
 from roteador.nucleo import INTERVALO_S
+from roteador.tests.apoio import (
+    MOTIVO_SEM_ALARME, MOTIVO_SEM_FIFO, PODE_CRIAR_LINK, RAIZ, TEM_ALARME, TEM_FIFO, com_prazo,
+)
 from roteador.tests.falsos import Cenario, depois, invalida, metades, ok, silencio
 
 SEGURA = re.compile(r"[A-Za-z0-9 .,:/_-]+")
@@ -64,9 +68,10 @@ class CaminhoFeliz(Base):
         self.assertEqual([op[1] for op in conferencia], [abertura_do_qa])
 
     def test_as_faixas_abrem_em_paralelo_antes_de_qualquer_mensagem_de_executor(self):
-        abertas = [i for i, op in enumerate(self.ops) if op[0] == "abrir" and "executor" in op[2]]
+        ops = [op for op in self.ops if op[0] != "conferir"]
+        abertas = [i for i, op in enumerate(ops) if op[0] == "abrir" and "executor" in op[2]]
         self.assertEqual(abertas[1] - abertas[0], 1)
-        primeira = next(i for i, op in enumerate(self.ops) if op[0] == "digitar")
+        primeira = next(i for i, op in enumerate(ops) if op[0] == "digitar")
         self.assertGreater(primeira, abertas[1])
 
     def test_a_tarefa_seguinte_da_faixa_vai_por_mensagem_para_a_mesma_janela(self):
@@ -110,6 +115,113 @@ class CaminhoFeliz(Base):
             self.assertIn(tipo, tipos)
         entrega_do_qa = next(e for e in self.c.eventos() if e["tipo"] == "entrega" and e["no"] == "conferencia")
         self.assertEqual(entrega_do_qa["status"], "aprovado")
+
+
+class PerfilDaCaixaAntesDeAbrir(Base):
+    """A conferência do perfil roda antes de cada abertura, na pasta da janela (2d-5a, 1.3).
+    The profile check runs before each opening, in the window's folder (2d-5a, 1.3)."""
+
+    def test_cada_abertura_e_precedida_da_conferencia_do_perfil_da_cli_do_agente(self):
+        self.cenario().rodar_ate("tarefas")
+        ops = self.c.adaptador.operacoes
+        aberturas = [i for i, op in enumerate(ops) if op[0] == "abrir"]
+        self.assertTrue(aberturas)
+        for i in aberturas:
+            self.assertEqual(ops[i - 1][0], "conferir", ops[i - 1:i + 1])
+        primeira = self.c.conferidor.chamadas[0]
+        self.assertEqual(primeira, (self.c.ai_jail, self.c.git.worktree_da_issue(),
+                                    self.c.catalogo["analista-spec"].cli))
+
+    def test_a_conferencia_nao_roda_quando_so_se_digita_na_janela_aberta(self):
+        self.cenario().rodar_ate("revisao")
+        ops = self.c.adaptador.operacoes
+        self.assertEqual(len(self.c.conferidor.chamadas), sum(op[0] == "abrir" for op in ops))
+
+    def test_perfil_recusado_nao_abre_nada_e_deixa_o_erro_subir_sem_marca_de_acao(self):
+        self.cenario()
+        self.c.conferidor.excecao = caixa.PerfilDaCaixa("sem perfil; rode: ai-jail configure claude")
+        with self.assertRaises(caixa.PerfilDaCaixa):
+            self.c.roteador.rodar()
+        self.assertEqual([op for op in self.c.adaptador.operacoes if op[0] == "abrir"], [])
+        self.assertIsNone(self.c.roteador.dados["acao"])
+        self.assertFalse((self.c.estado.pasta / "trava").exists())
+
+    def test_depois_de_corrigir_o_perfil_a_mesma_issue_segue(self):
+        self.cenario()
+        self.c.conferidor.excecao = caixa.PerfilDaCaixa("sem perfil")
+        with self.assertRaises(caixa.PerfilDaCaixa):
+            self.c.roteador.rodar()
+        self.c.conferidor.excecao = None
+        self.c.rodar_ate("contrato")
+        self.assertEqual(self.c.roteador.etapa, "contrato")
+
+
+class AgentMdDoAntigravityAntesDeAbrir(Base):
+    """O `agent.md` é gravado, conferido pelo sha256 e só então a janela abre (2d-5a, 1.4).
+    The `agent.md` is written, checked by sha256 and only then does the window open (2d-5a, 1.4)."""
+
+    def setUp(self):
+        self.cenario().rodar_ate("docstrings")
+        self.agent_md = self.c.home.joinpath(*perfis.partes_do_agente_agy(self.c.catalogo["docstrings"]))
+        self.abertas_antes = len([op for op in self.c.adaptador.operacoes if op[0] == "abrir"])
+
+    def tentar_abrir(self):
+        for _ in range(200):
+            self.c.roteador.passo()
+
+    def abrir_docstrings(self):
+        while not [op for op in self.c.adaptador.operacoes if op[0] == "abrir" and "docstrings" in op[2]]:
+            self.assertTrue(self.c.roteador.passo())
+
+    def test_sem_mexida_o_agent_md_fica_gravado_com_o_conteudo_certo_e_a_janela_abre(self):
+        self.abrir_docstrings()
+        esperado = perfis.arquivo_de_agente_agy(self.c.catalogo["docstrings"], RAIZ)
+        self.assertEqual(self.agent_md.read_text(encoding="utf-8"), esperado)
+
+    def test_agent_md_trocado_entre_a_gravacao_e_a_abertura_levanta_e_nao_abre_nada(self):
+        self.c.conferidor.gancho = lambda ai_jail, pasta, cli: (
+            self.agent_md.write_text("papel adulterado", encoding="utf-8") if cli == "agy" else None)
+        with self.assertRaises(lancador.AgenteAlterado):
+            self.tentar_abrir()
+        self.assertEqual(len([op for op in self.c.adaptador.operacoes if op[0] == "abrir"]), self.abertas_antes)
+        self.assertIsNone(self.c.roteador.dados["acao"])
+
+    def test_agent_md_apagado_entre_a_gravacao_e_a_abertura_tambem_levanta(self):
+        self.c.conferidor.gancho = lambda ai_jail, pasta, cli: self.agent_md.unlink() if cli == "agy" else None
+        with self.assertRaises(lancador.AgenteAlterado):
+            self.tentar_abrir()
+
+    @unittest.skipUnless(PODE_CRIAR_LINK, "link simbólico / symlink")
+    def test_agent_md_virado_link_entre_a_gravacao_e_a_abertura_tambem_levanta(self):
+        def troca(ai_jail, pasta, cli):
+            if cli == "agy":
+                alvo = self.agent_md.parent / "outro.md"
+                alvo.write_bytes(self.agent_md.read_bytes())
+                self.agent_md.unlink()
+                self.agent_md.symlink_to(alvo)
+        self.c.conferidor.gancho = troca
+        with self.assertRaises(lancador.AgenteAlterado):
+            self.tentar_abrir()
+
+    @unittest.skipUnless(TEM_FIFO, MOTIVO_SEM_FIFO)
+    @unittest.skipUnless(TEM_ALARME, MOTIVO_SEM_ALARME)
+    def test_agent_md_virado_fifo_entre_a_gravacao_e_a_abertura_levanta_sem_travar(self):
+        def troca(ai_jail, pasta, cli):
+            if cli == "agy":
+                self.agent_md.unlink()
+                os.mkfifo(self.agent_md)
+        self.c.conferidor.gancho = troca
+        with com_prazo(10), self.assertRaises(lancador.AgenteAlterado):
+            self.tentar_abrir()
+        self.assertEqual(len([op for op in self.c.adaptador.operacoes if op[0] == "abrir"]), self.abertas_antes)
+
+    def test_a_mensagem_do_erro_diz_que_um_agente_mexeu_no_papel_de_outro(self):
+        self.c.conferidor.gancho = lambda ai_jail, pasta, cli: (
+            self.agent_md.write_text("x", encoding="utf-8") if cli == "agy" else None)
+        with self.assertRaises(lancador.AgenteAlterado) as erro:
+            self.tentar_abrir()
+        self.assertIn("agent.md", str(erro.exception))
+        self.assertIn("docstrings", str(erro.exception))
 
 
 class EstadoGravadoACadaDecisao(Base):

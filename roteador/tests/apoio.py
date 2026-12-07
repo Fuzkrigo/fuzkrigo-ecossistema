@@ -6,9 +6,11 @@ para cada regra do catálogo ter um caso que reprova.
 Builds a temporary root with a changed catalog and the files it cites, so every
 catalog rule has a case that fails.
 """
+import contextlib
 import copy
 import json
 import os
+import signal
 import tempfile
 import tomllib
 from pathlib import Path
@@ -31,6 +33,26 @@ def _pode_criar_link_simbolico():
 
 
 PODE_CRIAR_LINK = _pode_criar_link_simbolico()
+TEM_FIFO = hasattr(os, "mkfifo")
+TEM_ALARME = hasattr(signal, "SIGALRM")
+MOTIVO_SEM_FIFO = "sem mkfifo neste sistema / no mkfifo on this system"
+MOTIVO_SEM_ALARME = "sem SIGALRM neste sistema / no SIGALRM on this system"
+
+
+@contextlib.contextmanager
+def com_prazo(segundos):
+    """Falha o caso, em vez de travar a suíte, se o bloco passar de `segundos` (só onde há SIGALRM).
+    Fails the case, instead of hanging the suite, if the block runs past `segundos` (only where SIGALRM exists)."""
+    def estourou(numero, quadro):
+        raise AssertionError(f"travou: passou de {segundos} s / hung: ran past {segundos} s")
+
+    anterior = signal.signal(signal.SIGALRM, estourou)
+    signal.alarm(segundos)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, anterior)
 
 
 def dados_do_repositorio():

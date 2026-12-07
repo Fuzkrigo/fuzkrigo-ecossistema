@@ -105,14 +105,20 @@ class Janelas:
         amb = self.amb
         rodada = amb.rodada_do(job)
         agente = amb.catalogo[job["agente"]]
-        linha, sessao = lancador.abertura(
+        pasta = Path(janela["worktree"])
+        linha, sessao, sha = lancador.abertura(
             agente, rodada, mensagens.prompt_inicial(rodada), amb.home,
-            amb.estado.pasta / "textos", amb.raiz_textos,
+            amb.estado.pasta / "textos", amb.raiz_textos, amb.ai_jail, pasta,
         )
+        # Perfil do ai-jail (sem ele a janela trava) e sha256 do agent.md (2d-5a, 1.3 e 1.4).
+        # Antes de `_iniciar_acao`: se recusar, não fica marca de ação e nada abriu.
+        # ai-jail profile (without it the window hangs) and agent.md sha256 (2d-5a, 1.3 and 1.4).
+        # Before `_iniciar_acao`: if it refuses, no action mark is left and nothing opened.
+        lancador.conferir_antes_de_abrir(agente, amb.home, sha, amb.ai_jail, pasta, amb.conferir_perfil)
         sufixo = f"-{job['tarefa']}" if job["tarefa"] else ""
         titulo = f"{amb.issue}-{job['no']}-{job['agente']}{sufixo}"
         self._iniciar_acao("abrir", job)
-        ident = amb.adaptador.abrir(titulo, Path(janela["worktree"]), linha)
+        ident = amb.adaptador.abrir(titulo, pasta, linha)
         janela.update(ident=ident, sessao=sessao, momento=amb.relogio.agora())
         amb.d["acao"] = None
         amb.evento("abriu", janela=job["janela"], no=job["no"], agente=job["agente"],

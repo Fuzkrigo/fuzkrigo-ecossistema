@@ -11,7 +11,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from roteador import catalogo, papel, perfis
+from roteador import catalogo, executaveis, papel, perfis
 
 RAIZ = Path(__file__).resolve().parent.parent
 PROMPT_DE_MEDICAO = "Sessao de medicao do roteador. Responda apenas OK."
@@ -28,7 +28,10 @@ def _parser():
     parser.add_argument("--tarefa")
     parser.add_argument("--rodada", required=True, type=int)
     parser.add_argument("--pasta-textos", required=True, type=Path)
-    parser.add_argument("--pasta-agentes-agy", type=Path)
+    parser.add_argument(
+        "--gravar-agente-agy", action="store_true",
+        help="grava o agent.md do Antigravity em ~/.gemini/config/agents (sem seguir link)",
+    )
     return parser
 
 
@@ -50,9 +53,10 @@ def _gerar(args):
     textos = {}
     if agente.cli != "agy":
         textos = perfis.gravar_texto_do_papel(agente, contexto, papel.texto_do_papel(agente, RAIZ))
-    elif args.pasta_agentes_agy is not None:
-        perfis.gravar_agente_agy(agente, RAIZ, args.pasta_agentes_agy)
-    return perfis.linha_de_shell(argv, textos)
+    elif args.gravar_agente_agy:
+        perfis.gravar_agente_agy(agente, RAIZ, Path.home())
+    ai_jail = executaveis.resolver("ai-jail", Path.home())
+    return perfis.linha_de_shell(argv, textos, ai_jail, False)
 
 
 def main(argv=None):
@@ -66,7 +70,7 @@ def main(argv=None):
     except perfis.PerfilInvalido as erro:
         print(f"erro: {erro}", file=sys.stderr)
         return 2
-    except (catalogo.CatalogoInvalido, papel.PapelInvalido, OSError) as erro:
+    except (catalogo.CatalogoInvalido, papel.PapelInvalido, executaveis.ExecutavelRecusado, OSError) as erro:
         print(f"falha: {erro}", file=sys.stderr)
         return 1
     print(linha)

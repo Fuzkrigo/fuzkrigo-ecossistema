@@ -17,10 +17,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from roteador import catalogo, linha, papel, perfis
+from roteador import catalogo, executaveis, linha, papel, perfis
 from roteador.tests.apoio import RAIZ
 
 PROMPT = "Sessao de medicao do roteador. Responda apenas OK."
+AI_JAIL = Path("/opt/ai jail/ai-jail")
+INICIO = "'/opt/ai jail/ai-jail' --no-save-config -- "
 
 
 class ComandoDeLinha(unittest.TestCase):
@@ -29,11 +31,14 @@ class ComandoDeLinha(unittest.TestCase):
         self.addCleanup(pasta.cleanup)
         self.pasta = Path(pasta.name).resolve()
         self.textos = self.pasta / "estado" / "medicao"
-        self.agentes_agy = self.pasta / "gemini" / "agents"
+        self.agent_md = self.pasta / ".gemini" / "config" / "agents" / "fuzkrigo-docstrings" / "agent.md"
         ambiente = {"HOME": self.pasta.as_posix(), "USERPROFILE": str(self.pasta)}
         patcher = mock.patch.dict(os.environ, ambiente)
         patcher.start()
         self.addCleanup(patcher.stop)
+        resolvedor = mock.patch.object(executaveis, "resolver", return_value=AI_JAIL)
+        self.resolvedor = resolvedor.start()
+        self.addCleanup(resolvedor.stop)
 
     def roda(self, *args):
         saida, erro = io.StringIO(), io.StringIO()
@@ -52,7 +57,7 @@ class ComandoDeLinha(unittest.TestCase):
         self.assertEqual((codigo, erro), (0, ""))
         self.assertTrue(saida.endswith("\n"))
         self.assertEqual(saida.count("\n"), 1)
-        self.assertTrue(saida.startswith("_jail -- claude "))
+        self.assertTrue(saida.startswith(INICIO + "claude "))
         self.assertIn(f"'{PROMPT}'", saida)
         self.assertIsNotNone(re.search(
             r"--session-id [0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12} ", saida))
@@ -60,6 +65,17 @@ class ComandoDeLinha(unittest.TestCase):
         agente = catalogo.carregar(RAIZ)["code-reviewer"]
         self.assertEqual(arquivo.read_text(encoding="utf-8"), papel.texto_do_papel(agente, RAIZ))
         self.assertIn(arquivo.as_posix(), saida)
+
+    def test_resolve_o_ai_jail_pelo_executaveis_com_a_home(self):
+        self.comum("qa")
+        self.resolvedor.assert_called_once()
+        self.assertEqual(self.resolvedor.call_args.args[:2], ("ai-jail", Path.home()))
+
+    def test_ai_jail_recusado_e_falha_com_a_mensagem_no_stderr(self):
+        self.resolvedor.side_effect = executaveis.ExecutavelRecusado("ai-jail: não achei")
+        codigo, saida, erro = self.comum("qa")
+        self.assertEqual((codigo, saida), (1, ""))
+        self.assertIn("ai-jail", erro)
 
     def test_cada_chamada_gera_uma_sessao_nova(self):
         sessoes = {re.search(r"--session-id (\S+)", self.comum("qa")[1]).group(1) for _ in range(3)}
@@ -69,7 +85,7 @@ class ComandoDeLinha(unittest.TestCase):
         codigo, saida, _ = self.comum("backend", "--tarefa", "T-001")
         self.assertEqual(codigo, 0)
         self.assertEqual(saida.count("\n"), 1)
-        self.assertTrue(saida.startswith("_jail -- codex "))
+        self.assertTrue(saida.startswith(INICIO + "codex "))
         (arquivo,) = self.textos.iterdir()
         conteudo = arquivo.read_text(encoding="utf-8")
         self.assertTrue(conteudo.startswith('"') and conteudo.endswith('"'))
@@ -80,15 +96,14 @@ class ComandoDeLinha(unittest.TestCase):
         self.assertEqual(codigo, 0)
         self.assertIn("--agent fuzkrigo-docstrings", saida)
         self.assertFalse(self.textos.exists())
-        self.assertFalse(self.agentes_agy.exists())
+        self.assertFalse(self.agent_md.exists())
         self.assertEqual([p.name for p in self.pasta.iterdir()], [])
 
-    def test_antigravity_com_pasta_de_agentes_grava_o_agent_md(self):
-        codigo, saida, _ = self.comum("docstrings", "--pasta-agentes-agy", self.agentes_agy.as_posix())
+    def test_antigravity_com_gravar_agente_agy_grava_o_agent_md_na_home(self):
+        codigo, saida, _ = self.comum("docstrings", "--gravar-agente-agy")
         self.assertEqual((codigo, saida.count("\n")), (0, 1))
-        arquivo = self.agentes_agy / "fuzkrigo-docstrings" / "agent.md"
         agente = catalogo.carregar(RAIZ)["docstrings"]
-        self.assertEqual(arquivo.read_text(encoding="utf-8"),
+        self.assertEqual(self.agent_md.read_text(encoding="utf-8"),
                          perfis.arquivo_de_agente_agy(agente, RAIZ))
 
     def test_argumentos_invalidos_saem_com_2_e_mensagem_no_stderr(self):
@@ -118,17 +133,31 @@ class ComandoDeLinha(unittest.TestCase):
         _, _, erro = self.comum("nao-existe")
         self.assertIn("nao-existe", erro)
 
+    @unittest.skipUnless(os.name == "posix", "modo POSIX / POSIX mode")
     def test_python_dash_m_roteador_linha(self):
-        ambiente = dict(os.environ, HOME=self.pasta.as_posix(), USERPROFILE=str(self.pasta))
+        """Sem o mock: o ai-jail é achado no PATH e conferido de verdade.
+        Without the mock: ai-jail is found on PATH and really checked."""
+        pasta_bin = self.pasta / "bin"
+        pasta_bin.mkdir()
+        falso = pasta_bin / "ai-jail"
+        falso.write_text("#!/bin/sh\n", encoding="utf-8")
+        falso.chmod(0o755)
+        ambiente = dict(os.environ, HOME=self.pasta.as_posix(), USERPROFILE=str(self.pasta),
+                        PATH=pasta_bin.as_posix() + os.pathsep + os.environ["PATH"])
         comando = [sys.executable, "-m", "roteador.linha", "qa", "--issue", "0", "--no", "revisao",
                    "--rodada", "1", "--pasta-textos", self.textos.as_posix()]
         ok = subprocess.run(comando, cwd=RAIZ, env=ambiente, capture_output=True, text=True,
                             encoding="utf-8", check=False)
         self.assertEqual((ok.returncode, ok.stderr), (0, ""))
         self.assertEqual(ok.stdout.count("\n"), 1)
+        self.assertTrue(ok.stdout.startswith(f"{falso.as_posix()} --no-save-config -- claude "))
         ruim = subprocess.run(comando[:3] + ["x;y"] + comando[4:], cwd=RAIZ, env=ambiente,
                               capture_output=True, text=True, encoding="utf-8", check=False)
         self.assertEqual(ruim.returncode, 2)
+        sem_programa = subprocess.run(comando, cwd=RAIZ, env=dict(ambiente, PATH=os.devnull),
+                                      capture_output=True, text=True, encoding="utf-8", check=False)
+        self.assertEqual(sem_programa.returncode, 1)
+        self.assertIn("ai-jail", sem_programa.stderr)
 
 
 if __name__ == "__main__":

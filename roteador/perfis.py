@@ -20,7 +20,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from roteador import papel
+from roteador import escrita, papel
 from roteador.catalogo import tem_controle
 
 # \x1f nunca passa pela validação do prompt, então o marcador não colide com ele.
@@ -117,6 +117,11 @@ def _configuracao_do_claude(agente, contexto):
     configuracao = {
         "claudeMdExcludes": [f"{contexto.home.as_posix()}/.claude/CLAUDE.md"],
         "permissions": {"deny": list(GIT_NEGADO)},
+        # O roteador digita nas janelas: a sugestão cinza de próximo prompt não pode virar prompt
+        # enviado sem querer. Pela chave, e não pela variável de ambiente, que exigiria `--env` no ai-jail.
+        # The router types into the windows: the grey next-prompt suggestion must not become a prompt
+        # sent by accident. Through the key, not the env var, which would need `--env` on ai-jail.
+        "promptSuggestionEnabled": False,
     }
     if agente.mcp:
         configuracao["allowedMcpServers"] = [SERVIDORES_MCP[nome] for nome in agente.mcp]
@@ -169,8 +174,8 @@ _MONTADORES = {"claude": _argv_do_claude, "codex": _argv_do_codex, "agy": _argv_
 
 
 def montar_argv(agente, contexto):
-    """Argumentos depois de `_jail --`, com o marcador no lugar do texto do papel.
-    Arguments after `_jail --`, with the marker in place of the role text."""
+    """Argumentos depois de `ai-jail ... --`, com o marcador no lugar do texto do papel.
+    Arguments after `ai-jail ... --`, with the marker in place of the role text."""
     if not isinstance(contexto, Contexto):
         raise PerfilInvalido("o contexto deve ser um perfis.Contexto")
     if agente.cli == "claude" and contexto.id_sessao is None:
@@ -191,14 +196,21 @@ def _com_marcador(item, textos):
     return (shlex.quote(prefixo) if prefixo else "") + leitura + (shlex.quote(sufixo) if sufixo else "")
 
 
-def linha_de_shell(argv, textos):
+def linha_de_shell(argv, textos, ai_jail, worktree):
     """A linha que o terminal recebe: uma linha só, sem caractere de controle.
-    The line the terminal receives: a single line, without control characters."""
+    Chama o `ai-jail` pelo caminho absoluto (sem a `_jail` do ~/.bashrc, que o shell do tmux não lê
+    e que o do Orca lê junto com alias e função); `--no-save-config` impede a abertura de gravar perfil.
+    The line the terminal receives: a single line, without control characters. It calls `ai-jail` by
+    absolute path (no `_jail` from ~/.bashrc, which tmux's shell does not read and Orca's reads along
+    with aliases and functions); `--no-save-config` stops the opening from saving a profile."""
     partes = [
         _com_marcador(item, textos) if MARCADOR_PAPEL in item else shlex.quote(item)
         for item in argv
     ]
-    linha = "_jail -- " + " ".join(partes)
+    abertura = [shlex.quote(Path(ai_jail).as_posix()), "--no-save-config"]
+    if worktree:
+        abertura.append("--worktree")
+    linha = " ".join([*abertura, "--", *partes])
     if tem_controle(linha):
         raise PerfilInvalido("a linha de shell teria quebra de linha ou caractere de controle")
     return linha
@@ -285,9 +297,18 @@ def arquivo_de_agente_agy(agente, raiz):
     return cabecalho + papel.texto_do_papel(agente, raiz) + "\n"
 
 
-def gravar_agente_agy(agente, raiz, pasta_agentes):
-    """Grava <pasta_agentes>/fuzkrigo-<chave>/agent.md de forma atômica; devolve o sha256.
-    Writes <pasta_agentes>/fuzkrigo-<key>/agent.md atomically; returns the sha256."""
-    conteudo = arquivo_de_agente_agy(agente, raiz)
-    destino = Path(pasta_agentes) / f"fuzkrigo-{agente.chave}" / "agent.md"
-    return _gravar_atomico(destino, conteudo.encode("utf-8"))
+def partes_do_agente_agy(agente):
+    """Os componentes do `agent.md` do agente, a partir da home / The agent's `agent.md` components, from home."""
+    if agente.cli != "agy":
+        raise PerfilInvalido(f"agente '{agente.chave}': só o Antigravity tem agent.md")
+    return (".gemini", "config", "agents", f"fuzkrigo-{agente.chave}", "agent.md")
+
+
+def gravar_agente_agy(agente, raiz, home):
+    """Grava `home/.gemini/config/agents/fuzkrigo-<chave>/agent.md` sem seguir link e devolve o sha256.
+    `~/.gemini` é pasta que a caixa grava: a descida a partir da home recusa link em qualquer componente.
+    Writes `home/.gemini/config/agents/fuzkrigo-<key>/agent.md` without following links and returns the sha256.
+    `~/.gemini` is a folder the jail writes to: the descent from home refuses a link in any component."""
+    dados = arquivo_de_agente_agy(agente, raiz).encode("utf-8")
+    escrita.gravar_bytes(home, partes_do_agente_agy(agente), dados)
+    return hashlib.sha256(dados).hexdigest()

@@ -34,9 +34,10 @@ TITULO_DAS_INVALIDAS = "Entregas inválidas seguidas"
 
 class Roteador:
     def __init__(self, issue, repo, catalogo, nos, grafo, estado, adaptador, git,
-                 planejador, interface, relogio, raiz_textos, home):
+                 planejador, interface, relogio, raiz_textos, home, ai_jail, conferir_perfil):
         self.amb = Ambiente(issue, repo, catalogo, nos, grafo, estado, adaptador, git,
-                            planejador, interface, relogio, raiz_textos, home)
+                            planejador, interface, relogio, raiz_textos, home, ai_jail,
+                            conferir_perfil)
         amb = self.amb
         self.janelas = Janelas(amb)
         self.voltas = Voltas(amb, self.janelas)

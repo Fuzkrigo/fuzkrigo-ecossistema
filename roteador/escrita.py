@@ -11,8 +11,10 @@ land there. Here, every write into a worktree descends the folders component by
 component without following links and swaps the file for an atomic temporary.
 """
 import contextlib
+import hashlib
 import os
 import re
+import stat
 import uuid
 from pathlib import Path
 
@@ -20,6 +22,8 @@ from roteador.leitura import e_link
 from roteador.limpeza import linha_segura
 
 PADRAO_DO_RELATIVO = re.compile(r"\.orquestra/[A-Za-z0-9._/-]+")
+PADRAO_DO_SEGMENTO = re.compile(r"[A-Za-z0-9._-]+")
+LIMITE_DA_LEITURA = 1024 * 1024
 MODO_DA_PASTA = 0o700
 MODO_DO_ARQUIVO = 0o600
 SEGMENTOS_PROIBIDOS = frozenset({"", ".", ".."})
@@ -45,6 +49,31 @@ def _partes(relativo):
     if not relativo.endswith(".md"):
         raise _recusa(relativo, "o arquivo deve terminar em .md")
     return partes
+
+
+def _conferir_segmentos(partes):
+    """Cada segmento é um nome simples: sem barra, sem espaço, nem `.` nem `..`.
+    Each segment is a plain name: no slash, no space, neither `.` nor `..`."""
+    relativo = "/".join(str(parte) for parte in partes)
+    if not partes or any(
+        not isinstance(parte, str) or not PADRAO_DO_SEGMENTO.fullmatch(parte)
+        or parte in SEGMENTOS_PROIBIDOS
+        for parte in partes
+    ):
+        raise _recusa(relativo, "segmento vazio, ., .. ou com caractere fora de letras, números, . _ -")
+    return relativo
+
+
+@contextlib.contextmanager
+def _traduzindo(relativo):
+    """Falha do sistema de arquivos vira `EscritaRecusada`, com a mensagem limpa.
+    A filesystem failure becomes `EscritaRecusada`, with the message cleaned."""
+    try:
+        yield
+    except EscritaRecusada:
+        raise
+    except OSError as erro:
+        raise _recusa(relativo, erro.strerror or erro.__class__.__name__) from erro
 
 
 def _usa_dir_fd():
@@ -137,17 +166,85 @@ def _gravar_por_lstat(worktree, partes, dados, relativo):
         raise
 
 
+def gravar_bytes(raiz: Path, partes, dados: bytes) -> None:
+    """Grava `dados` em `raiz/<partes>`, descendo de uma raiz confiável sem seguir link nenhum.
+    Cria a pasta que faltar (0700) e troca o arquivo por um temporário atômico (0600).
+    Writes `dados` to `raiz/<partes>`, descending from a trusted root without following any link.
+    Creates any missing folder (0700) and swaps the file for an atomic temporary (0600)."""
+    partes = tuple(partes)
+    relativo = _conferir_segmentos(partes)
+    with _traduzindo(relativo):
+        if _usa_dir_fd():
+            _gravar_por_dir_fd(raiz, partes, dados)
+        else:
+            _gravar_por_lstat(raiz, partes, dados, relativo)
+
+
 def gravar(worktree: Path, relativo: str, conteudo: str) -> None:
     """Grava `conteudo` em `worktree/relativo` sem seguir link nenhum.
     Writes `conteudo` to `worktree/relativo` without following any link."""
-    partes = _partes(relativo)
-    dados = conteudo.encode("utf-8")
-    try:
-        if _usa_dir_fd():
-            _gravar_por_dir_fd(worktree, partes, dados)
-        else:
-            _gravar_por_lstat(worktree, partes, dados, relativo)
-    except EscritaRecusada:
-        raise
-    except OSError as erro:
-        raise _recusa(relativo, erro.strerror or erro.__class__.__name__) from erro
+    gravar_bytes(worktree, _partes(relativo), conteudo.encode("utf-8"))
+
+
+def _ler_por_dir_fd(raiz, partes, limite):
+    with contextlib.ExitStack() as pilha:
+        atual = os.open(raiz, os.O_RDONLY | os.O_DIRECTORY)
+        pilha.callback(os.close, atual)
+        try:
+            for nome in partes[:-1]:
+                atual = os.open(nome, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=atual)
+                pilha.callback(os.close, atual)
+            # O_NONBLOCK: o `open` de um FIFO espera um escritor, e um agente cria FIFO sem privilégio.
+            # Com ele o `open` volta na hora e o `fstat` abaixo recusa o que não é arquivo comum.
+            # Num arquivo comum não muda a leitura (mesmo padrão de `leitura.py`).
+            # O_NONBLOCK: opening a FIFO waits for a writer, and an agent can create a FIFO unprivileged.
+            # With it the `open` returns at once and the `fstat` below refuses anything not a regular file.
+            # On a regular file it does not change the read (same pattern as `leitura.py`).
+            descritor = os.open(
+                partes[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=atual,
+            )
+        except FileNotFoundError:
+            return None
+        with os.fdopen(descritor, "rb") as arquivo:
+            if not stat.S_ISREG(os.fstat(arquivo.fileno()).st_mode):
+                raise _recusa("/".join(partes), "o arquivo não é comum")
+            return arquivo.read(limite + 1)
+
+
+def _ler_por_lstat(raiz, partes, limite):
+    """Versão do Windows: confere cada componente antes de abrir (mesma ressalva de `_gravar_por_lstat`).
+    Windows version: checks each component before opening (same caveat as `_gravar_por_lstat`)."""
+    caminho = Path(raiz)
+    relativo = "/".join(partes)
+    for indice, nome in enumerate(partes):
+        caminho = caminho / nome
+        try:
+            info = os.lstat(caminho)
+        except FileNotFoundError:
+            return None
+        e_final = indice == len(partes) - 1
+        if e_link(caminho, info) or not (stat.S_ISREG(info.st_mode) if e_final else stat.S_ISDIR(info.st_mode)):
+            raise _recusa(relativo, "link, ou o componente não é do tipo esperado")
+    with open(caminho, "rb") as arquivo:
+        return arquivo.read(limite + 1)
+
+
+def ler_bytes(raiz: Path, partes, limite: int = LIMITE_DA_LEITURA):
+    """Lê `raiz/<partes>` descendo sem seguir link; None se faltar algum componente.
+    Recusa (`EscritaRecusada`) link, o que não é arquivo comum e arquivo maior que `limite` bytes.
+    Reads `raiz/<partes>` descending without following links; None if a component is missing.
+    Refuses (`EscritaRecusada`) a link, anything that is not a regular file and a file over `limite` bytes."""
+    partes = tuple(partes)
+    relativo = _conferir_segmentos(partes)
+    with _traduzindo(relativo):
+        dados = _ler_por_dir_fd(raiz, partes, limite) if _usa_dir_fd() else _ler_por_lstat(raiz, partes, limite)
+    if dados is not None and len(dados) > limite:
+        raise _recusa(relativo, f"o arquivo passa de {limite} bytes")
+    return dados
+
+
+def sha256_de(raiz: Path, partes, limite: int = LIMITE_DA_LEITURA):
+    """O sha256 (hex) do arquivo lido por `ler_bytes`, ou None se ele não existe.
+    The sha256 (hex) of the file read by `ler_bytes`, or None if it does not exist."""
+    dados = ler_bytes(raiz, partes, limite)
+    return None if dados is None else hashlib.sha256(dados).hexdigest()

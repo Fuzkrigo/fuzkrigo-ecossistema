@@ -64,6 +64,14 @@ jobs:
       - name: Suites da maquina
         run: python -m unittest discover -s maquina/tests -v
 
+      # Os testes do adaptador tmux rodam com tmux de verdade; sem ele eles pulam sem avisar,
+      # então o Linux instala. No Windows o roteador não roda (é do WSL) e os casos pulam.
+      # The tmux adapter tests run with real tmux; without it they skip silently, so Linux
+      # installs it. On Windows the router does not run (it is WSL's) and the cases skip.
+      - name: Instalar tmux (só no Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y tmux
+
       # -t . deixa o roteador importar o pacote maquina (prova da linha de shell).
       # -t . lets the router import the maquina package (shell-line proof).
       - name: Suites do roteador
