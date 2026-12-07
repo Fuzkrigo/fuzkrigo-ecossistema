@@ -8,13 +8,15 @@ path (the Windows one, forced here so the Linux CI covers it too).
 """
 import hashlib
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from roteador import escrita
-from roteador.tests.apoio import PODE_CRIAR_LINK
+from roteador.tests.apoio import MOTIVO_SEM_FIFO, PODE_CRIAR_LINK, RAIZ, TEM_FIFO
 
 SEM_LINK = unittest.skipUnless(
     PODE_CRIAR_LINK,
@@ -241,6 +243,35 @@ class _Casos:
     def test_ler_bytes_recusa_segmento_fora_da_regra(self):
         with self.assertRaises(escrita.EscritaRecusada):
             escrita.ler_bytes(self.worktree, ("..", "x"), 1024)
+
+    @unittest.skipUnless(TEM_FIFO, MOTIVO_SEM_FIFO)
+    def test_ler_bytes_com_fifo_no_lugar_do_arquivo_recusa_e_nao_trava(self):
+        # O `open` de um FIFO espera um escritor; rodar num subprocesso com prazo impede a suíte de
+        # travar se a leitura perder o `O_NONBLOCK`. / Opening a FIFO waits for a writer; a
+        # subprocess with a deadline keeps the suite from hanging if the read loses `O_NONBLOCK`.
+        pasta = self.worktree.joinpath(*self.DESCIDA[:-1])
+        pasta.mkdir(parents=True)
+        os.mkfifo(pasta / self.DESCIDA[-1])
+        codigo = (
+            "import sys\nfrom pathlib import Path\nfrom unittest import mock\n"
+            "from roteador import escrita\n"
+            "with mock.patch.object(escrita, '_usa_dir_fd', return_value=sys.argv[3] == '1'):\n"
+            "    try:\n"
+            "        escrita.ler_bytes(Path(sys.argv[1]), tuple(sys.argv[2].split('/')), 1024)\n"
+            "    except escrita.EscritaRecusada:\n"
+            "        print('recusou'); sys.exit(0)\n"
+            "print('leu sem recusar'); sys.exit(3)\n"
+        )
+        try:
+            processo = subprocess.run(
+                [sys.executable, "-c", codigo, str(self.worktree), "/".join(self.DESCIDA),
+                 "1" if self.USA_DIR_FD else "0"],
+                cwd=RAIZ, capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            self.fail("ler_bytes travou num FIFO / ler_bytes hung on a FIFO")
+        self.assertEqual((processo.returncode, processo.stdout.strip()), (0, "recusou"), processo.stderr)
 
 
 @unittest.skipUnless(TEM_DIR_FD, "sem dir_fd neste sistema / no dir_fd on this system")

@@ -21,6 +21,11 @@ SEM_LINK = unittest.skipUnless(
 )
 
 
+@unittest.skipUnless(
+    os.name == "posix",
+    "o roteador roda no WSL; o Git do Windows marca o .git como oculto / the router runs on WSL; "
+    "Git for Windows marks .git as hidden",
+)
 @unittest.skipUnless(shutil.which("git"), "sem git no PATH / no git on PATH")
 class WorktreeLigada(unittest.TestCase):
     def setUp(self):

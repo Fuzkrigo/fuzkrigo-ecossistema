@@ -95,6 +95,11 @@ class PerfilDaCaixa(unittest.TestCase):
     def test_perfil_ausente(self):
         self.recusa(ExecutorFalso(com(project__profile_present=False)), texto="perfil")
 
+    def test_harness_com_onboarding_ausente_ou_nulo_e_recusado(self):
+        for harness in ({"name": "codex"}, {"name": "codex", "onboarding_complete": None}):
+            with self.subTest(harness=harness):
+                self.recusa(ExecutorFalso(com(harnesses=[harness])), texto="onboarding")
+
     def test_harness_sem_onboarding(self):
         dados = com(harnesses=[{"name": "codex", "onboarding_complete": False}])
         self.recusa(ExecutorFalso(dados), texto="onboarding")
@@ -155,7 +160,7 @@ class PerfilDaCaixa(unittest.TestCase):
     def test_a_mensagem_diz_como_gravar_o_perfil_e_sai_limpa(self):
         texto = self.recusa(ExecutorFalso(com(project__profile_present=False)))
         self.assertIn("ai-jail configure codex", texto)
-        self.assertIn("/p", texto)
+        self.assertIn(str(Path("/p")), texto)
         self.assertNotRegex(texto, r"[\x00-\x1f\x7f-\x9f]")
 
     def test_a_instrucao_do_antigravity_usa_o_nome_do_harness(self):

@@ -272,7 +272,8 @@ class ComExecutorFalso(unittest.TestCase):
 
     def test_pane_que_ja_nao_existe_nao_e_erro(self):
         for erro in ("can't find pane: %7", "no server running on /tmp/tmux-1/x",
-                     "error connecting to /tmp/tmux-1/x (No such file or directory)"):
+                     "error connecting to /tmp/tmux-1/x (No such file or directory)",
+                     "server exited unexpectedly"):
             with self.subTest(erro=erro):
                 self.adaptador({"kill-pane": (1, "", erro)}).fechar("tmux:%7")
 

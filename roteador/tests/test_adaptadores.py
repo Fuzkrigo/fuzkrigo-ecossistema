@@ -20,6 +20,13 @@ from maquina.tests.shell_sandbox import BASH
 from roteador.adaptadores import AdaptadorErro, comando_da_janela
 
 
+POSIX_COM_BASH = unittest.skipUnless(
+    BASH and os.name == "posix",
+    "o roteador roda no WSL; o bash do Windows devolve outros caminhos / the router runs on WSL; "
+    "the Windows bash returns other paths",
+)
+
+
 class ComandoDaJanela(unittest.TestCase):
     def setUp(self):
         temporaria = tempfile.TemporaryDirectory()
@@ -65,7 +72,7 @@ class ComandoDaJanela(unittest.TestCase):
             comando_da_janela(self.base / "a\x1b[31mb", "x")
         self.assertNotIn("\x1b", str(erro.exception))
 
-    @unittest.skipUnless(BASH, "bash não está no PATH / bash is not on PATH")
+    @POSIX_COM_BASH
     def test_entra_na_pasta_mesmo_com_cd_redefinido_e_com_pasta_hostil(self):
         pasta = self.base / "pasta 'q' $(echo pwn) `x`"
         pasta.mkdir()
@@ -83,7 +90,7 @@ class ComandoDaJanela(unittest.TestCase):
                 self.assertEqual(processo.stdout.strip(), pasta.as_posix(), processo.stderr)
                 self.assertNotIn("pwn\n", processo.stdout.replace(pasta.as_posix(), ""))
 
-    @unittest.skipUnless(BASH, "bash não está no PATH / bash is not on PATH")
+    @POSIX_COM_BASH
     def test_roda_o_programa_de_verdade_com_exec_e_cd_redefinidos(self):
         pasta = self.base / "pasta com espaco"
         pasta.mkdir()

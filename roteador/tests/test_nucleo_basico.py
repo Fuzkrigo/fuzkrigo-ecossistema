@@ -6,6 +6,7 @@ git, planejador, interface com respostas programadas e relógio que só anda qua
 Each case runs an issue with the fakes of `falsos.py`: adapter, scripted agents, git,
 planner, interface with programmed answers and a clock that only moves when told to.
 """
+import os
 import re
 import unittest
 from pathlib import Path
@@ -13,7 +14,9 @@ from pathlib import Path
 from roteador import caixa, entrega, lancador, mensagens, perfis
 from roteador.estado import EstadoInvalido, EstadoRecusado
 from roteador.nucleo import INTERVALO_S
-from roteador.tests.apoio import PODE_CRIAR_LINK, RAIZ
+from roteador.tests.apoio import (
+    MOTIVO_SEM_ALARME, MOTIVO_SEM_FIFO, PODE_CRIAR_LINK, RAIZ, TEM_ALARME, TEM_FIFO, com_prazo,
+)
 from roteador.tests.falsos import Cenario, depois, invalida, metades, ok, silencio
 
 SEGURA = re.compile(r"[A-Za-z0-9 .,:/_-]+")
@@ -199,6 +202,18 @@ class AgentMdDoAntigravityAntesDeAbrir(Base):
         self.c.conferidor.gancho = troca
         with self.assertRaises(lancador.AgenteAlterado):
             self.tentar_abrir()
+
+    @unittest.skipUnless(TEM_FIFO, MOTIVO_SEM_FIFO)
+    @unittest.skipUnless(TEM_ALARME, MOTIVO_SEM_ALARME)
+    def test_agent_md_virado_fifo_entre_a_gravacao_e_a_abertura_levanta_sem_travar(self):
+        def troca(ai_jail, pasta, cli):
+            if cli == "agy":
+                self.agent_md.unlink()
+                os.mkfifo(self.agent_md)
+        self.c.conferidor.gancho = troca
+        with com_prazo(10), self.assertRaises(lancador.AgenteAlterado):
+            self.tentar_abrir()
+        self.assertEqual(len([op for op in self.c.adaptador.operacoes if op[0] == "abrir"]), self.abertas_antes)
 
     def test_a_mensagem_do_erro_diz_que_um_agente_mexeu_no_papel_de_outro(self):
         self.c.conferidor.gancho = lambda ai_jail, pasta, cli: (

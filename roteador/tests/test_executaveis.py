@@ -116,6 +116,23 @@ class ExecutaveisConferidos(unittest.TestCase):
         (self.bin / "prog").symlink_to(real)
         self.assertRecusa("escrita")
 
+    def test_link_numa_pasta_com_escrita_para_grupo_ou_outros_e_recusado(self):
+        # O arquivo real e a pasta dele são bons; só a pasta do link está aberta.
+        # The real file and its folder are fine; only the link's folder is open.
+        real = self.criar(_pasta(self.base / "real"), "de-verdade")
+        aberta = _pasta(self.base / "aberta", 0o777)
+        (aberta / "prog").symlink_to(real)
+        self.assertRecusa("escrita", pasta=aberta)
+
+    def test_pasta_da_caixa_que_e_um_link_vale_pelo_alvo(self):
+        # `~/code/fuzkrigo-worktrees` apontando para fora da home: a caixa grava no alvo.
+        # `~/code/fuzkrigo-worktrees` pointing outside home: the jail writes to the target.
+        alvo = _pasta(self.base / "outro" / "bin")
+        self.criar(alvo)
+        _pasta(self.home / "code")
+        (self.home / "code" / "fuzkrigo-worktrees").symlink_to(alvo.parent)
+        self.assertRecusa("prog", pasta=alvo)
+
     def test_o_wrapper_do_orca_em_home_orca_e_aceito(self):
         """~/.orca e ~/.orca-remote ficam fora da caixa (S1) e o wrapper 0700 vale.
         ~/.orca and ~/.orca-remote are outside the jail (S1) and the 0700 wrapper is fine."""

@@ -8,6 +8,7 @@ so no case sleeps.
 """
 import contextlib
 import io
+import os
 import re
 import shlex
 import tempfile
@@ -15,7 +16,9 @@ import unittest
 from pathlib import Path
 
 from roteador import caixa, fumaca
-from roteador.tests.apoio import PODE_CRIAR_LINK
+from roteador.tests.apoio import (
+    MOTIVO_SEM_ALARME, MOTIVO_SEM_FIFO, PODE_CRIAR_LINK, TEM_ALARME, TEM_FIFO, com_prazo,
+)
 from roteador.tests.falsos import RelogioFalso
 
 CAMINHO = re.compile(r"(\.orquestra/fumaca/\S+\.txt)")
@@ -27,8 +30,8 @@ class AdaptadorDeFumaca:
     """Um agente falso: cria `<chave>-<id>-1.txt` ao abrir e `-2.txt` ao receber a segunda linha.
     A fake agent: creates `<key>-<id>-1.txt` on opening and `-2.txt` on receiving the second line."""
 
-    def __init__(self, omitir=(), conteudo=None, nao_pronto=(), nao_fecha=()):
-        self.omitir, self.conteudo = set(omitir), conteudo or {}
+    def __init__(self, omitir=(), conteudo=None, nao_pronto=(), nao_fecha=(), fifo=()):
+        self.omitir, self.conteudo, self.fifo = set(omitir), conteudo or {}, set(fifo)
         self.nao_pronto, self.nao_fecha = set(nao_pronto), set(nao_fecha)
         self.operacoes, self.janelas = [], {}
 
@@ -64,6 +67,9 @@ class AdaptadorDeFumaca:
             return
         alvo = self.janelas[ident]["pasta"] / CAMINHO.search(texto).group(1)
         alvo.parent.mkdir(parents=True, exist_ok=True)
+        if (chave, numero) in self.fifo:
+            os.mkfifo(alvo)
+            return
         alvo.write_text(self.conteudo.get((chave, numero), "OK" if numero == 1 else "OK2") + "\n",
                         encoding="utf-8")
 
@@ -245,6 +251,18 @@ class Fumaca(unittest.TestCase):
         codigo, saida, _ = self.padrao("--agentes", "backend")
         self.assertEqual(codigo, 1)
         self.assertEqual(self.linha_da_tabela(saida, "backend")[1], "FALHOU")
+
+    @unittest.skipUnless(TEM_FIFO, MOTIVO_SEM_FIFO)
+    @unittest.skipUnless(TEM_ALARME, MOTIVO_SEM_ALARME)
+    def test_entrega_que_e_fifo_vira_falhou_na_etapa_sem_travar(self):
+        for numero, coluna in ((1, 1), (2, 4)):
+            with self.subTest(entrega=numero):
+                self.adaptador = AdaptadorDeFumaca(fifo={("backend", numero)})
+                with com_prazo(10):
+                    codigo, saida, _ = self.padrao("--agentes", "backend")
+                self.assertEqual((codigo, self.linha_da_tabela(saida, "backend")[coluna]), (1, "FALHOU"))
+                self.assertEqual(self.linha_da_tabela(saida, "backend")[5], "ok")
+                self.setUp()
 
     def test_perfil_recusado_sai_1_com_a_instrucao_e_nao_abre_nada(self):
         self.recusa_do_perfil = caixa.PerfilDaCaixa("sem perfil; rode: ai-jail configure claude")
