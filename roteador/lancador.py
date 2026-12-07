@@ -16,10 +16,14 @@ import uuid
 # (`perfis.gravar_agente_agy`); the launcher only builds the line and does not know that folder.
 
 from roteador import papel, perfis
+from roteador.worktree import e_worktree_ligada
 
 
-def abertura(agente, rodada, prompt, home, pasta_textos, raiz_textos, gerar_sessao=uuid.uuid4):
-    """Devolve (linha de shell, id de sessão ou None) / Returns (shell line, session id or None)."""
+def abertura(agente, rodada, prompt, home, pasta_textos, raiz_textos, ai_jail, pasta,
+             gerar_sessao=uuid.uuid4):
+    """Devolve (linha de shell, id de sessão ou None) / Returns (shell line, session id or None).
+    `ai_jail` é o caminho já conferido; `--worktree` entra se `pasta` é worktree ligada (lendo arquivos).
+    `ai_jail` is the already checked path; `--worktree` goes in if `pasta` is a linked worktree (by reading files)."""
     sessao = str(gerar_sessao()) if agente.cli == "claude" else None
     contexto = perfis.Contexto(
         issue=rodada.issue, no=rodada.no, tarefa=rodada.tarefa, rodada=rodada.rodada,
@@ -29,4 +33,4 @@ def abertura(agente, rodada, prompt, home, pasta_textos, raiz_textos, gerar_sess
     textos = {}
     if agente.cli != "agy":
         textos = perfis.gravar_texto_do_papel(agente, contexto, papel.texto_do_papel(agente, raiz_textos))
-    return perfis.linha_de_shell(argv, textos), sessao
+    return perfis.linha_de_shell(argv, textos, ai_jail, e_worktree_ligada(pasta)), sessao

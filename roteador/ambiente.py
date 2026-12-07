@@ -18,7 +18,7 @@ LIMITE_DA_LINHA = 300
 
 class Ambiente:
     def __init__(self, issue, repo, catalogo, nos, grafo, estado, adaptador, git, planejador,
-                 interface, relogio, raiz_textos, home):
+                 interface, relogio, raiz_textos, home, ai_jail, conferir_perfil):
         self.issue = issue
         self.repo = repo
         self.catalogo = catalogo
@@ -32,6 +32,8 @@ class Ambiente:
         self.relogio = relogio
         self.raiz_textos = Path(raiz_textos)
         self.home = Path(home)
+        self.ai_jail = Path(ai_jail)
+        self.conferir_perfil = conferir_perfil
         self.d = self._carregar()
         self.plano = Plano.de_dict(self.d["plano"]) if self.d["plano"] else None
 

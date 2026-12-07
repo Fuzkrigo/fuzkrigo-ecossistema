@@ -169,8 +169,8 @@ _MONTADORES = {"claude": _argv_do_claude, "codex": _argv_do_codex, "agy": _argv_
 
 
 def montar_argv(agente, contexto):
-    """Argumentos depois de `_jail --`, com o marcador no lugar do texto do papel.
-    Arguments after `_jail --`, with the marker in place of the role text."""
+    """Argumentos depois de `ai-jail ... --`, com o marcador no lugar do texto do papel.
+    Arguments after `ai-jail ... --`, with the marker in place of the role text."""
     if not isinstance(contexto, Contexto):
         raise PerfilInvalido("o contexto deve ser um perfis.Contexto")
     if agente.cli == "claude" and contexto.id_sessao is None:
@@ -191,14 +191,21 @@ def _com_marcador(item, textos):
     return (shlex.quote(prefixo) if prefixo else "") + leitura + (shlex.quote(sufixo) if sufixo else "")
 
 
-def linha_de_shell(argv, textos):
+def linha_de_shell(argv, textos, ai_jail, worktree):
     """A linha que o terminal recebe: uma linha só, sem caractere de controle.
-    The line the terminal receives: a single line, without control characters."""
+    Chama o `ai-jail` pelo caminho absoluto (sem a `_jail` do ~/.bashrc, que o shell do tmux não lê
+    e que o do Orca lê junto com alias e função); `--no-save-config` impede a abertura de gravar perfil.
+    The line the terminal receives: a single line, without control characters. It calls `ai-jail` by
+    absolute path (no `_jail` from ~/.bashrc, which tmux's shell does not read and Orca's reads along
+    with aliases and functions); `--no-save-config` stops the opening from saving a profile."""
     partes = [
         _com_marcador(item, textos) if MARCADOR_PAPEL in item else shlex.quote(item)
         for item in argv
     ]
-    linha = "_jail -- " + " ".join(partes)
+    abertura = [shlex.quote(Path(ai_jail).as_posix()), "--no-save-config"]
+    if worktree:
+        abertura.append("--worktree")
+    linha = " ".join([*abertura, "--", *partes])
     if tem_controle(linha):
         raise PerfilInvalido("a linha de shell teria quebra de linha ou caractere de controle")
     return linha

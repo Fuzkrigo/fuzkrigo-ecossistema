@@ -64,9 +64,10 @@ class CaminhoFeliz(Base):
         self.assertEqual([op[1] for op in conferencia], [abertura_do_qa])
 
     def test_as_faixas_abrem_em_paralelo_antes_de_qualquer_mensagem_de_executor(self):
-        abertas = [i for i, op in enumerate(self.ops) if op[0] == "abrir" and "executor" in op[2]]
+        ops = [op for op in self.ops if op[0] != "conferir"]
+        abertas = [i for i, op in enumerate(ops) if op[0] == "abrir" and "executor" in op[2]]
         self.assertEqual(abertas[1] - abertas[0], 1)
-        primeira = next(i for i, op in enumerate(self.ops) if op[0] == "digitar")
+        primeira = next(i for i, op in enumerate(ops) if op[0] == "digitar")
         self.assertGreater(primeira, abertas[1])
 
     def test_a_tarefa_seguinte_da_faixa_vai_por_mensagem_para_a_mesma_janela(self):

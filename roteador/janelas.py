@@ -105,14 +105,20 @@ class Janelas:
         amb = self.amb
         rodada = amb.rodada_do(job)
         agente = amb.catalogo[job["agente"]]
+        pasta = Path(janela["worktree"])
         linha, sessao = lancador.abertura(
             agente, rodada, mensagens.prompt_inicial(rodada), amb.home,
-            amb.estado.pasta / "textos", amb.raiz_textos,
+            amb.estado.pasta / "textos", amb.raiz_textos, amb.ai_jail, pasta,
         )
+        # Sem perfil o ai-jail abre a tela de configuração e a janela trava (2d-5a, 1.3).
+        # Antes de `_iniciar_acao`: se recusar, não fica marca de ação e nada abriu.
+        # Without a profile ai-jail opens its configuration screen and the window hangs (2d-5a, 1.3).
+        # Before `_iniciar_acao`: if it refuses, no action mark is left and nothing opened.
+        amb.conferir_perfil(amb.ai_jail, pasta, agente.cli)
         sufixo = f"-{job['tarefa']}" if job["tarefa"] else ""
         titulo = f"{amb.issue}-{job['no']}-{job['agente']}{sufixo}"
         self._iniciar_acao("abrir", job)
-        ident = amb.adaptador.abrir(titulo, Path(janela["worktree"]), linha)
+        ident = amb.adaptador.abrir(titulo, pasta, linha)
         janela.update(ident=ident, sessao=sessao, momento=amb.relogio.agora())
         amb.d["acao"] = None
         amb.evento("abriu", janela=job["janela"], no=job["no"], agente=job["agente"],

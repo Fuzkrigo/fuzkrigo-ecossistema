@@ -37,7 +37,9 @@ class ExecutaveisConferidos(unittest.TestCase):
         self.bin = _pasta(self.base / "bin")
 
     def criar(self, pasta, nome="prog", modo=0o755):
-        arquivo = _pasta(pasta) / nome
+        if not pasta.exists():
+            _pasta(pasta)
+        arquivo = pasta / nome
         arquivo.write_text("#!/bin/sh\n", encoding="utf-8")
         arquivo.chmod(modo)
         return arquivo
