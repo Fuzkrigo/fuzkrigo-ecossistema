@@ -1,14 +1,17 @@
 """Testes do comando da janela, comum aos dois adaptadores (briefing 2d-5a, seção 1.6).
 Tests for the window command, shared by both adapters (briefing 2d-5a, section 1.6).
 
-`command cd -- <pasta> && exec <linha>`: o `command` ignora alias e função chamados `cd` (o shell
-do Orca lê o ~/.bashrc), e o `exec` faz o processo da janela ser o próprio `ai-jail`.
-`command cd -- <pasta> && exec <linha>`: `command` ignores an alias or function named `cd`
-(Orca's shell reads ~/.bashrc), and `exec` makes the window process `ai-jail` itself.
+`command cd -- <pasta> && command exec <linha>`: o `command` ignora alias e função chamados `cd`
+ou `exec` (o shell do Orca lê o ~/.bashrc; no bash, função com o nome de um builtin vence o
+builtin), e o `exec` faz o processo da janela ser o próprio `ai-jail`.
+`command cd -- <pasta> && command exec <linha>`: `command` ignores an alias or function named `cd`
+or `exec` (Orca's shell reads ~/.bashrc; in bash, a function named like a builtin beats the
+builtin), and `exec` makes the window process `ai-jail` itself.
 """
 import os
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,12 +26,12 @@ class ComandoDaJanela(unittest.TestCase):
         self.addCleanup(temporaria.cleanup)
         self.base = Path(temporaria.name).resolve()
 
-    def test_o_comando_e_command_cd_e_exec(self):
+    def test_o_comando_e_command_cd_e_command_exec(self):
         pasta = self.base / "a b"
         pasta.mkdir()
         self.assertEqual(
             comando_da_janela(pasta, "'/x/ai-jail' --no-save-config -- claude"),
-            f"command cd -- {shlex.quote(pasta.as_posix())} && exec '/x/ai-jail' --no-save-config -- claude",
+            f"command cd -- {shlex.quote(pasta.as_posix())} && command exec '/x/ai-jail' --no-save-config -- claude",
         )
 
     def test_pasta_relativa_e_recusada(self):
@@ -79,6 +82,27 @@ class ComandoDaJanela(unittest.TestCase):
                 )
                 self.assertEqual(processo.stdout.strip(), pasta.as_posix(), processo.stderr)
                 self.assertNotIn("pwn\n", processo.stdout.replace(pasta.as_posix(), ""))
+
+    @unittest.skipUnless(BASH, "bash não está no PATH / bash is not on PATH")
+    def test_roda_o_programa_de_verdade_com_exec_e_cd_redefinidos(self):
+        pasta = self.base / "pasta com espaco"
+        pasta.mkdir()
+        programa = (
+            f"{shlex.quote(sys.executable)} -c "
+            f"{shlex.quote('import os; print(os.getcwd())')}"
+        )
+        comando = comando_da_janela(pasta, programa)
+        for nome, preambulo in {
+            "exec função": "exec() { echo pwn; }\n",
+            "exec alias": "shopt -s expand_aliases\nalias exec='echo pwn'\n",
+            "exec e cd funções": "exec() { echo pwn; }\ncd() { echo pwn; }\n",
+        }.items():
+            with self.subTest(nome):
+                processo = subprocess.run(
+                    [BASH, "-c", preambulo + comando], cwd=self.base, stdin=subprocess.DEVNULL,
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(processo.stdout.strip(), pasta.as_posix(), processo.stderr)
 
 
 if __name__ == "__main__":

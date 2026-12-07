@@ -117,6 +117,11 @@ def _configuracao_do_claude(agente, contexto):
     configuracao = {
         "claudeMdExcludes": [f"{contexto.home.as_posix()}/.claude/CLAUDE.md"],
         "permissions": {"deny": list(GIT_NEGADO)},
+        # O roteador digita nas janelas: a sugestão cinza de próximo prompt não pode virar prompt
+        # enviado sem querer. Pela chave, e não pela variável de ambiente, que exigiria `--env` no ai-jail.
+        # The router types into the windows: the grey next-prompt suggestion must not become a prompt
+        # sent by accident. Through the key, not the env var, which would need `--env` on ai-jail.
+        "promptSuggestionEnabled": False,
     }
     if agente.mcp:
         configuracao["allowedMcpServers"] = [SERVIDORES_MCP[nome] for nome in agente.mcp]

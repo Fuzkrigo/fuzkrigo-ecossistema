@@ -32,11 +32,11 @@ class Adaptador(Protocol):
     def abrir(self, titulo: str, pasta: Path, linha: str) -> str:
         """Abre uma janela rodando `linha` em `pasta`; devolve o identificador.
         A `linha` já começa com o caminho absoluto do `ai-jail` (vem de `perfis.linha_de_shell`):
-        o adaptador não a prefixa de novo e a roda em `pasta` como `command cd -- <pasta> && exec
+        o adaptador não a prefixa de novo e a roda em `pasta` como `command cd -- <pasta> && command exec
         <linha>` (`adaptadores.comando_da_janela`). `titulo` é só identificadores validados.
         Opens a window running `linha` in `pasta`; returns the identifier. The `linha` already
         starts with the absolute path of `ai-jail` (from `perfis.linha_de_shell`): the adapter does
-        not prefix it again and runs it in `pasta` as `command cd -- <pasta> && exec <linha>`
+        not prefix it again and runs it in `pasta` as `command cd -- <pasta> && command exec <linha>`
         (`adaptadores.comando_da_janela`). `titulo` is validated identifiers only."""
 
     def pronto(self, ident: str, timeout_s: float) -> bool: ...

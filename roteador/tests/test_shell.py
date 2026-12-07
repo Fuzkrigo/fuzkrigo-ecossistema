@@ -113,6 +113,7 @@ class ProvaDaLinhaDeShell(unittest.TestCase):
         config = json.loads(recebido[recebido.index("--settings") + 1])
         self.assertIn("$HOME/.claude/hooks/check_style_prohibitions.py",
                       config["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
+        self.assertIs(config["promptSuggestionEnabled"], False)
 
     def test_codex_recebe_a_string_toml_que_volta_ao_texto(self):
         recebido, esperado, _, _ = self.roda("backend")

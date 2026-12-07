@@ -140,6 +140,13 @@ class PerfilDoClaude(Base):
                 self.configuracao(agente)["claudeMdExcludes"], [f"{home}/.claude/CLAUDE.md"],
             )
 
+    def test_sugestao_de_prompt_desligada_em_todos(self):
+        # O roteador digita nas janelas: a sugestão cinza não pode virar prompt enviado sem querer.
+        # The router types into the windows: the grey suggestion must not become a prompt sent by accident.
+        for agente in CLAUDE:
+            with self.subTest(chave=agente.chave):
+                self.assertIs(self.configuracao(agente)["promptSuggestionEnabled"], False)
+
     def test_regras_deny_de_git(self):
         for agente in CLAUDE:
             self.assertEqual(self.configuracao(agente)["permissions"]["deny"], GIT_NEGADOS)

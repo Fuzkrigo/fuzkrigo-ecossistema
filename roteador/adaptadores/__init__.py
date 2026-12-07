@@ -33,14 +33,16 @@ def identificador(campo, valor):
 
 
 def comando_da_janela(pasta, linha):
-    """`command cd -- <pasta> && exec <linha>`, o comando que a janela roda (nos dois adaptadores).
-    O `command` ignora alias e função chamados `cd` (o shell do Orca lê o ~/.bashrc) e o `exec` faz
-    o processo da janela ser o próprio `ai-jail`: quando o agente sai, a janela acaba.
+    """`command cd -- <pasta> && command exec <linha>`, o comando que a janela roda (nos dois adaptadores).
+    O `command` ignora alias e função chamados `cd` ou `exec` (o shell do Orca lê o ~/.bashrc, e no
+    bash uma função com o nome de um builtin vence o builtin) e o `exec` faz o processo da janela
+    ser o próprio `ai-jail`: quando o agente sai, a janela acaba.
     `pasta` precisa ser absoluta, existir e não ter caractere de controle; a `linha` já foi
     validada por `perfis`, e aqui só se barra o que a quebraria.
-    `command cd -- <pasta> && exec <linha>`, the command the window runs (in both adapters).
-    `command` ignores an alias or function named `cd` (Orca's shell reads ~/.bashrc) and `exec`
-    makes the window process `ai-jail` itself: when the agent exits, the window ends. `pasta` must
+    `command cd -- <pasta> && command exec <linha>`, the command the window runs (in both adapters).
+    `command` ignores an alias or function named `cd` or `exec` (Orca's shell reads ~/.bashrc, and in
+    bash a function named like a builtin beats the builtin) and `exec` makes the window process
+    `ai-jail` itself: when the agent exits, the window ends. `pasta` must
     be absolute, exist and have no control character; `linha` was already validated by `perfis`,
     and here only what would break it is refused."""
     if not isinstance(pasta, Path) or not pasta.is_absolute() or tem_controle(str(pasta)):
@@ -51,4 +53,4 @@ def comando_da_janela(pasta, linha):
         raise AdaptadorErro(f"a pasta não existe: {linha_segura(str(pasta), 80)}")
     if not isinstance(linha, str) or not linha or tem_controle(linha):
         raise AdaptadorErro("a linha deve ser um texto de uma linha só, sem caractere de controle")
-    return f"command cd -- {shlex.quote(pasta.as_posix())} && exec {linha}"
+    return f"command cd -- {shlex.quote(pasta.as_posix())} && command exec {linha}"

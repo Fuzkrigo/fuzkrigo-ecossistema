@@ -789,7 +789,7 @@ A configuração da máquina versionada (`maquina/`) tem a suíte própria, com 
 da raiz com `python3 -m unittest discover -s maquina/tests -v` (`py -3` no Windows). Os 32 do
 `agentes.bash` (atalhos e `gitc`) usam o `git` e precisam do `bash`; sem o `bash`, ficam pulados.
 
-O catálogo, os perfis e o protocolo de entrega da Orquestração v2 (`roteador/`) ficam na suíte própria, com 727 casos, rodada
+O catálogo, os perfis e o protocolo de entrega da Orquestração v2 (`roteador/`) ficam na suíte própria, com 729 casos, rodada
 a partir da raiz com `python3 -m unittest discover -s roteador/tests -t . -v` (`py -3` no Windows). O
 `-t .` é necessário porque a prova da linha de shell usa a base de testes da `maquina/`, e ela
 precisa do `bash`. Os casos do adaptador tmux que usam o tmux de verdade (socket e pasta de sockets
@@ -817,7 +817,9 @@ grupo ou outros. Antes de abrir, o roteador roda `ai-jail status --json` na past
 login do programa marcado ou com GitHub, SSH ou rede aberta, ele não abre nada e diz para rodar
 `ai-jail configure <programa>` ali. No Antigravity, o `agent.md` é gravado em
 `~/.gemini/config/agents` sem seguir link e conferido pelo resumo (sha256) logo antes de abrir; se
-mudou, o roteador para (um agente mexeu no papel de outro).
+mudou, o roteador para (um agente mexeu no papel de outro). A linha do Claude também desliga a
+sugestão de próximo prompt (`promptSuggestionEnabled: false` no `--settings`): o roteador digita
+nas janelas, e a sugestão em cinza não pode virar um prompt enviado sem querer.
 
 **Toda reabertura é sessão nova (D1).** Um executor fechado que recebe volta, ou uma janela que caiu,
 abre o agente do zero, com rodada nova: a instrução e os relatórios já vão em arquivo. O roteador não
