@@ -6,6 +6,7 @@ Cada caso roda duas vezes: pelo caminho de `dir_fd` (Linux) e pelo caminho de
 Every case runs twice: through the `dir_fd` path (Linux) and through the `lstat`
 path (the Windows one, forced here so the Linux CI covers it too).
 """
+import hashlib
 import os
 import tempfile
 import unittest
@@ -139,6 +140,107 @@ class _Casos:
     def test_worktree_que_nao_existe_recusa(self):
         with self.assertRaises(escrita.EscritaRecusada):
             escrita.gravar(self.worktree / "nao-existe", ".orquestra/a.md", "x")
+
+    # -- gravação e leitura genéricas, a partir de uma raiz confiável (briefing 2d-5a, 1.4) --
+    # -- generic writing and reading from a trusted root (briefing 2d-5a, 1.4) --
+
+    DESCIDA = (".gemini", "config", "agents", "fuzkrigo-x", "agent.md")
+
+    def test_gravar_bytes_cria_a_descida_e_grava_sem_sobras(self):
+        escrita.gravar_bytes(self.worktree, self.DESCIDA, b"dados \xc3\xa7")
+        arquivo = self.worktree.joinpath(*self.DESCIDA)
+        self.assertEqual(arquivo.read_bytes(), b"dados \xc3\xa7")
+        self.assertEqual([p.name for p in arquivo.parent.iterdir()], ["agent.md"])
+
+    @unittest.skipUnless(os.name == "posix", "modo POSIX / POSIX mode")
+    def test_gravar_bytes_cria_pasta_0700_e_arquivo_0600(self):
+        escrita.gravar_bytes(self.worktree, self.DESCIDA, b"x")
+        self.assertEqual(self.worktree.joinpath(*self.DESCIDA).stat().st_mode & 0o777, 0o600)
+        self.assertEqual((self.worktree / ".gemini").stat().st_mode & 0o777, 0o700)
+
+    def test_gravar_bytes_substitui_o_arquivo_existente(self):
+        escrita.gravar_bytes(self.worktree, self.DESCIDA, b"antes")
+        escrita.gravar_bytes(self.worktree, self.DESCIDA, b"depois")
+        self.assertEqual(self.worktree.joinpath(*self.DESCIDA).read_bytes(), b"depois")
+
+    @SEM_LINK
+    def test_gravar_bytes_recusa_link_em_qualquer_componente_e_nada_vaza(self):
+        for nivel in range(len(self.DESCIDA) - 1):
+            with self.subTest(nivel=nivel):
+                raiz = self.worktree / f"raiz{nivel}"
+                raiz.mkdir()
+                pasta = raiz.joinpath(*self.DESCIDA[:nivel])
+                pasta.mkdir(parents=True, exist_ok=True)
+                (pasta / self.DESCIDA[nivel]).symlink_to(self.fora)
+                with self.assertRaises(escrita.EscritaRecusada):
+                    escrita.gravar_bytes(raiz, self.DESCIDA, b"vazou")
+                self.assertEqual(list(self.fora.iterdir()), [])
+
+    @SEM_LINK
+    def test_gravar_bytes_troca_o_link_do_arquivo_final_e_o_alvo_fica_intacto(self):
+        alvo = self.fora / "alvo.md"
+        alvo.write_text("intacto", encoding="utf-8")
+        pasta = self.worktree.joinpath(*self.DESCIDA[:-1])
+        pasta.mkdir(parents=True)
+        (pasta / "agent.md").symlink_to(alvo)
+        escrita.gravar_bytes(self.worktree, self.DESCIDA, b"novo")
+        self.assertEqual(alvo.read_text(encoding="utf-8"), "intacto")
+        self.assertFalse((pasta / "agent.md").is_symlink())
+
+    def test_gravar_bytes_recusa_segmento_fora_da_regra(self):
+        for descida in ((), ("",), (".",), ("..", "a"), ("a/b",), ("a b",), ("a", "..", "b"), ("a\x00",)):
+            with self.subTest(descida=descida):
+                with self.assertRaises(escrita.EscritaRecusada):
+                    escrita.gravar_bytes(self.worktree, descida, b"x")
+
+    def test_gravar_bytes_numa_raiz_que_nao_existe_recusa(self):
+        with self.assertRaises(escrita.EscritaRecusada):
+            escrita.gravar_bytes(self.worktree / "nao-existe", self.DESCIDA, b"x")
+
+    def test_ler_bytes_devolve_o_conteudo_e_o_sha256_confere(self):
+        escrita.gravar_bytes(self.worktree, self.DESCIDA, b"conteudo")
+        self.assertEqual(escrita.ler_bytes(self.worktree, self.DESCIDA, 1024), b"conteudo")
+        self.assertEqual(escrita.sha256_de(self.worktree, self.DESCIDA), hashlib.sha256(b"conteudo").hexdigest())
+
+    def test_ler_bytes_de_arquivo_ou_pasta_ausente_devolve_none(self):
+        self.assertIsNone(escrita.ler_bytes(self.worktree, self.DESCIDA, 1024))
+        self.assertIsNone(escrita.sha256_de(self.worktree, self.DESCIDA))
+        self.worktree.joinpath(*self.DESCIDA[:-1]).mkdir(parents=True)
+        self.assertIsNone(escrita.ler_bytes(self.worktree, self.DESCIDA, 1024))
+
+    @SEM_LINK
+    def test_ler_bytes_recusa_link_em_qualquer_componente(self):
+        for nivel in range(len(self.DESCIDA)):
+            with self.subTest(nivel=nivel):
+                raiz = self.worktree / f"raiz{nivel}"
+                raiz.mkdir()
+                pasta = raiz.joinpath(*self.DESCIDA[:nivel])
+                pasta.mkdir(parents=True, exist_ok=True)
+                alvo = self.fora / f"alvo{nivel}"
+                resto = self.DESCIDA[nivel + 1:]
+                if resto:
+                    alvo.joinpath(*resto[:-1]).mkdir(parents=True)
+                    alvo.joinpath(*resto).write_text("de fora", encoding="utf-8")
+                else:
+                    alvo.write_text("de fora", encoding="utf-8")
+                (pasta / self.DESCIDA[nivel]).symlink_to(alvo)
+                with self.assertRaises(escrita.EscritaRecusada):
+                    escrita.ler_bytes(raiz, self.DESCIDA, 1024)
+
+    def test_ler_bytes_recusa_pasta_no_lugar_do_arquivo_e_arquivo_grande_demais(self):
+        pasta = self.worktree.joinpath(*self.DESCIDA)
+        pasta.mkdir(parents=True)
+        with self.assertRaises(escrita.EscritaRecusada):
+            escrita.ler_bytes(self.worktree, self.DESCIDA, 1024)
+        pasta.rmdir()
+        pasta.write_bytes(b"0123456789")
+        self.assertEqual(escrita.ler_bytes(self.worktree, self.DESCIDA, 10), b"0123456789")
+        with self.assertRaises(escrita.EscritaRecusada):
+            escrita.ler_bytes(self.worktree, self.DESCIDA, 9)
+
+    def test_ler_bytes_recusa_segmento_fora_da_regra(self):
+        with self.assertRaises(escrita.EscritaRecusada):
+            escrita.ler_bytes(self.worktree, ("..", "x"), 1024)
 
 
 @unittest.skipUnless(TEM_DIR_FD, "sem dir_fd neste sistema / no dir_fd on this system")

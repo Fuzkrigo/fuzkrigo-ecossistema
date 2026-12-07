@@ -1,12 +1,13 @@
 """Testes do terminal do roteador e do lançador (briefing 2d-4, seção 1.5).
 Tests for the router terminal and the launcher (briefing 2d-4, section 1.5).
 """
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from roteador import catalogo, lancador, mensagens
+from roteador import catalogo, lancador, mensagens, perfis
 from roteador.terminal import Terminal
 from roteador.tests.apoio import RAIZ
 
@@ -74,6 +75,7 @@ class Lancador(unittest.TestCase):
         self.textos = Path(self._pasta.name).resolve() / "textos"
         self.home = Path(self._pasta.name).resolve() / "home"
         self.pasta = Path(self._pasta.name).resolve() / "worktree"
+        self.home.mkdir()
 
     def abrir(self, chave, no, tarefa=None):
         r = mensagens.Rodada("42", no, chave, tarefa, 1)
@@ -83,19 +85,19 @@ class Lancador(unittest.TestCase):
         ), r
 
     def test_claude_ganha_id_de_sessao_e_texto_do_papel(self):
-        (linha, sessao), r = self.abrir("orquestrador", "tarefas")
+        (linha, sessao, _), r = self.abrir("orquestrador", "tarefas")
         self.assertEqual(sessao, "12345678-1234-1234-1234-123456789abc")
         self.assertTrue(linha.startswith(INICIO + "claude "))
         self.assertIn(mensagens.prompt_inicial(r), linha)
         self.assertEqual(len(list(self.textos.iterdir())), 1)
 
     def test_codex_fica_sem_id_de_sessao(self):
-        (linha, sessao), _ = self.abrir("backend", "executor", "T-001")
+        (linha, sessao, _), _ = self.abrir("backend", "executor", "T-001")
         self.assertIsNone(sessao)
         self.assertTrue(linha.startswith(INICIO + "codex "))
 
     def test_antigravity_nao_grava_texto_de_papel(self):
-        (linha, sessao), _ = self.abrir("docstrings", "docstrings")
+        (linha, sessao, _), _ = self.abrir("docstrings", "docstrings")
         self.assertIsNone(sessao)
         self.assertIn("agy", linha)
         self.assertFalse(self.textos.exists())
@@ -104,17 +106,17 @@ class Lancador(unittest.TestCase):
         for ligada in (True, False):
             with self.subTest(ligada=ligada):
                 with mock.patch.object(lancador, "e_worktree_ligada", return_value=ligada) as conferencia:
-                    (linha, _), _ = self.abrir("backend", "executor", "T-001")
+                    (linha, _, _), _ = self.abrir("backend", "executor", "T-001")
                 conferencia.assert_called_once_with(self.pasta)
                 self.assertEqual("--worktree" in linha.split(" -- ")[0].split(), ligada)
 
     def test_a_linha_chama_o_ai_jail_direto_e_nunca_grava_perfil(self):
-        (linha, _), _ = self.abrir("qa", "testes-aceite")
+        (linha, _, _), _ = self.abrir("qa", "testes-aceite")
         self.assertTrue(linha.startswith(INICIO))
         self.assertNotIn("_jail", linha)
 
     def test_a_linha_e_uma_linha_so(self):
-        (linha, _), _ = self.abrir("qa", "testes-aceite")
+        (linha, _, _), _ = self.abrir("qa", "testes-aceite")
         self.assertNotIn("\n", linha)
 
     def test_sessao_padrao_e_um_uuid4_diferente_a_cada_abertura(self):
@@ -122,6 +124,21 @@ class Lancador(unittest.TestCase):
         argumentos = (AGENTES["orquestrador"], r, mensagens.prompt_inicial(r), self.home, self.textos,
                       RAIZ, AI_JAIL, self.pasta)
         self.assertNotEqual(lancador.abertura(*argumentos)[1], lancador.abertura(*argumentos)[1])
+
+    def test_antigravity_grava_o_agent_md_na_home_e_devolve_o_sha256(self):
+        (_, sessao, sha), _ = self.abrir("docstrings", "docstrings")
+        arquivo = self.home.joinpath(*perfis.partes_do_agente_agy(AGENTES["docstrings"]))
+        self.assertEqual(arquivo.read_text(encoding="utf-8"),
+                         perfis.arquivo_de_agente_agy(AGENTES["docstrings"], RAIZ))
+        self.assertEqual(sha, hashlib.sha256(arquivo.read_bytes()).hexdigest())
+        self.assertIsNone(sessao)
+
+    def test_claude_e_codex_nao_tem_sha_de_agent_md(self):
+        for chave, no, tarefa in (("orquestrador", "tarefas", None), ("backend", "executor", "T-001")):
+            with self.subTest(chave=chave):
+                (_, _, sha), _ = self.abrir(chave, no, tarefa)
+                self.assertIsNone(sha)
+        self.assertFalse((self.home / ".gemini").exists())
 
 
 if __name__ == "__main__":

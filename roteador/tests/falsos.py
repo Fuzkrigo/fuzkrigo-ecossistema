@@ -362,7 +362,7 @@ class ConferidorFalso:
         self.chamadas.append((ai_jail, Path(pasta), cli))
         self.operacoes.append(("conferir", cli))
         if self.gancho:
-            self.gancho()
+            self.gancho(ai_jail, Path(pasta), cli)
         if self.excecao:
             raise self.excecao
 

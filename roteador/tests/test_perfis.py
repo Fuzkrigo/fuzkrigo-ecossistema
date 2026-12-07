@@ -18,8 +18,8 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
-from roteador import catalogo, papel, perfis
-from roteador.tests.apoio import RAIZ
+from roteador import catalogo, escrita, papel, perfis
+from roteador.tests.apoio import PODE_CRIAR_LINK, RAIZ
 
 AGENTES = catalogo.carregar(RAIZ)
 CLAUDE = [a for a in AGENTES.values() if a.cli == "claude"]
@@ -296,11 +296,17 @@ class PerfilDoAntigravity(Base):
             with self.assertRaises(perfis.PerfilInvalido):
                 perfis.arquivo_de_agente_agy(AGENTES[chave], RAIZ)
 
+    def agent_md(self):
+        return Path(self.pasta).joinpath(*perfis.partes_do_agente_agy(AGENTES["docstrings"]))
+
+    def test_o_agent_md_mora_em_gemini_config_agents(self):
+        self.assertEqual(perfis.partes_do_agente_agy(AGENTES["docstrings"]),
+                         (".gemini", "config", "agents", "fuzkrigo-docstrings", "agent.md"))
+
     def test_gravacao_atomica_com_sha256_conferido(self):
         agente = AGENTES["docstrings"]
-        pasta = Path(self.pasta) / "gemini" / "agents"
-        sha = perfis.gravar_agente_agy(agente, RAIZ, pasta)
-        arquivo = pasta / "fuzkrigo-docstrings" / "agent.md"
+        sha = perfis.gravar_agente_agy(agente, RAIZ, self.pasta)
+        arquivo = self.agent_md()
         dados = arquivo.read_bytes()
         self.assertEqual(sha, hashlib.sha256(dados).hexdigest())
         self.assertEqual(dados.decode("utf-8"), perfis.arquivo_de_agente_agy(agente, RAIZ))
@@ -309,25 +315,36 @@ class PerfilDoAntigravity(Base):
 
     def test_regravar_substitui_o_arquivo_que_o_agente_alterou(self):
         agente = AGENTES["docstrings"]
-        pasta = Path(self.pasta) / "agents"
-        perfis.gravar_agente_agy(agente, RAIZ, pasta)
-        arquivo = pasta / "fuzkrigo-docstrings" / "agent.md"
+        perfis.gravar_agente_agy(agente, RAIZ, self.pasta)
+        arquivo = self.agent_md()
         arquivo.write_text("adulterado", encoding="utf-8")
-        sha = perfis.gravar_agente_agy(agente, RAIZ, pasta)
+        sha = perfis.gravar_agente_agy(agente, RAIZ, self.pasta)
         self.assertEqual(sha, hashlib.sha256(arquivo.read_bytes()).hexdigest())
         self.assertNotIn("adulterado", arquivo.read_text(encoding="utf-8"))
 
     def test_falha_na_troca_preserva_o_arquivo_e_nao_deixa_temporario(self):
         agente = AGENTES["docstrings"]
-        pasta = Path(self.pasta) / "agents"
-        perfis.gravar_agente_agy(agente, RAIZ, pasta)
-        arquivo = pasta / "fuzkrigo-docstrings" / "agent.md"
+        perfis.gravar_agente_agy(agente, RAIZ, self.pasta)
+        arquivo = self.agent_md()
         antes = arquivo.read_bytes()
-        with mock.patch("roteador.perfis.os.replace", side_effect=OSError("disco cheio")):
-            with self.assertRaises(OSError):
-                perfis.gravar_agente_agy(agente, RAIZ, pasta)
+        with mock.patch("roteador.escrita.os.replace", side_effect=OSError("disco cheio")):
+            with self.assertRaises(escrita.EscritaRecusada):
+                perfis.gravar_agente_agy(agente, RAIZ, self.pasta)
         self.assertEqual(arquivo.read_bytes(), antes)
         self.assertEqual([p.name for p in arquivo.parent.iterdir()], ["agent.md"])
+
+    @unittest.skipUnless(PODE_CRIAR_LINK, "link simbólico / symlink")
+    def test_link_no_lugar_de_gemini_e_recusado_e_nada_e_gravado_fora(self):
+        fora = Path(self.pasta) / "fora"
+        fora.mkdir()
+        (Path(self.pasta) / ".gemini").symlink_to(fora)
+        with self.assertRaises(escrita.EscritaRecusada):
+            perfis.gravar_agente_agy(AGENTES["docstrings"], RAIZ, self.pasta)
+        self.assertEqual(list(fora.iterdir()), [])
+
+    def test_so_o_antigravity_tem_agent_md_para_gravar(self):
+        with self.assertRaises(perfis.PerfilInvalido):
+            perfis.gravar_agente_agy(AGENTES["qa"], RAIZ, self.pasta)
 
 
 def recusa(testcase, **mudancas):
