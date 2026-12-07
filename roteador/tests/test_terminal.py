@@ -4,12 +4,15 @@ Tests for the router terminal and the launcher (briefing 2d-4, section 1.5).
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from roteador import catalogo, lancador, mensagens
 from roteador.terminal import Terminal
 from roteador.tests.apoio import RAIZ
 
 AGENTES = catalogo.carregar(RAIZ)
+AI_JAIL = Path("/opt/ai jail/ai-jail")
+INICIO = "'/opt/ai jail/ai-jail' --no-save-config -- "
 
 
 class Roteiro:
@@ -70,25 +73,26 @@ class Lancador(unittest.TestCase):
         self.addCleanup(self._pasta.cleanup)
         self.textos = Path(self._pasta.name).resolve() / "textos"
         self.home = Path(self._pasta.name).resolve() / "home"
+        self.pasta = Path(self._pasta.name).resolve() / "worktree"
 
     def abrir(self, chave, no, tarefa=None):
         r = mensagens.Rodada("42", no, chave, tarefa, 1)
         return lancador.abertura(
             AGENTES[chave], r, mensagens.prompt_inicial(r), self.home, self.textos, RAIZ,
-            gerar_sessao=lambda: "12345678-1234-1234-1234-123456789abc",
+            AI_JAIL, self.pasta, gerar_sessao=lambda: "12345678-1234-1234-1234-123456789abc",
         ), r
 
     def test_claude_ganha_id_de_sessao_e_texto_do_papel(self):
         (linha, sessao), r = self.abrir("orquestrador", "tarefas")
         self.assertEqual(sessao, "12345678-1234-1234-1234-123456789abc")
-        self.assertTrue(linha.startswith("_jail -- claude "))
+        self.assertTrue(linha.startswith(INICIO + "claude "))
         self.assertIn(mensagens.prompt_inicial(r), linha)
         self.assertEqual(len(list(self.textos.iterdir())), 1)
 
     def test_codex_fica_sem_id_de_sessao(self):
         (linha, sessao), _ = self.abrir("backend", "executor", "T-001")
         self.assertIsNone(sessao)
-        self.assertTrue(linha.startswith("_jail -- codex "))
+        self.assertTrue(linha.startswith(INICIO + "codex "))
 
     def test_antigravity_nao_grava_texto_de_papel(self):
         (linha, sessao), _ = self.abrir("docstrings", "docstrings")
@@ -96,13 +100,27 @@ class Lancador(unittest.TestCase):
         self.assertIn("agy", linha)
         self.assertFalse(self.textos.exists())
 
+    def test_a_linha_leva_worktree_so_quando_a_pasta_e_worktree_ligada(self):
+        for ligada in (True, False):
+            with self.subTest(ligada=ligada):
+                with mock.patch.object(lancador, "e_worktree_ligada", return_value=ligada) as conferencia:
+                    (linha, _), _ = self.abrir("backend", "executor", "T-001")
+                conferencia.assert_called_once_with(self.pasta)
+                self.assertEqual("--worktree" in linha.split(" -- ")[0].split(), ligada)
+
+    def test_a_linha_chama_o_ai_jail_direto_e_nunca_grava_perfil(self):
+        (linha, _), _ = self.abrir("qa", "testes-aceite")
+        self.assertTrue(linha.startswith(INICIO))
+        self.assertNotIn("_jail", linha)
+
     def test_a_linha_e_uma_linha_so(self):
         (linha, _), _ = self.abrir("qa", "testes-aceite")
         self.assertNotIn("\n", linha)
 
     def test_sessao_padrao_e_um_uuid4_diferente_a_cada_abertura(self):
         r = mensagens.Rodada("42", "tarefas", "orquestrador", None, 1)
-        argumentos = (AGENTES["orquestrador"], r, mensagens.prompt_inicial(r), self.home, self.textos, RAIZ)
+        argumentos = (AGENTES["orquestrador"], r, mensagens.prompt_inicial(r), self.home, self.textos,
+                      RAIZ, AI_JAIL, self.pasta)
         self.assertNotEqual(lancador.abertura(*argumentos)[1], lancador.abertura(*argumentos)[1])
 
 

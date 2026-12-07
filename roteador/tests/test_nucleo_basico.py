@@ -10,7 +10,7 @@ import re
 import unittest
 from pathlib import Path
 
-from roteador import entrega, mensagens
+from roteador import caixa, entrega, mensagens
 from roteador.estado import EstadoInvalido, EstadoRecusado
 from roteador.nucleo import INTERVALO_S
 from roteador.tests.falsos import Cenario, depois, invalida, metades, ok, silencio
@@ -110,6 +110,45 @@ class CaminhoFeliz(Base):
             self.assertIn(tipo, tipos)
         entrega_do_qa = next(e for e in self.c.eventos() if e["tipo"] == "entrega" and e["no"] == "conferencia")
         self.assertEqual(entrega_do_qa["status"], "aprovado")
+
+
+class PerfilDaCaixaAntesDeAbrir(Base):
+    """A conferência do perfil roda antes de cada abertura, na pasta da janela (2d-5a, 1.3).
+    The profile check runs before each opening, in the window's folder (2d-5a, 1.3)."""
+
+    def test_cada_abertura_e_precedida_da_conferencia_do_perfil_da_cli_do_agente(self):
+        self.cenario().rodar_ate("tarefas")
+        ops = self.c.adaptador.operacoes
+        aberturas = [i for i, op in enumerate(ops) if op[0] == "abrir"]
+        self.assertTrue(aberturas)
+        for i in aberturas:
+            self.assertEqual(ops[i - 1][0], "conferir", ops[i - 1:i + 1])
+        primeira = self.c.conferidor.chamadas[0]
+        self.assertEqual(primeira, (self.c.ai_jail, self.c.git.worktree_da_issue(),
+                                    self.c.catalogo["analista-spec"].cli))
+
+    def test_a_conferencia_nao_roda_quando_so_se_digita_na_janela_aberta(self):
+        self.cenario().rodar_ate("revisao")
+        ops = self.c.adaptador.operacoes
+        self.assertEqual(len(self.c.conferidor.chamadas), sum(op[0] == "abrir" for op in ops))
+
+    def test_perfil_recusado_nao_abre_nada_e_deixa_o_erro_subir_sem_marca_de_acao(self):
+        self.cenario()
+        self.c.conferidor.excecao = caixa.PerfilDaCaixa("sem perfil; rode: ai-jail configure claude")
+        with self.assertRaises(caixa.PerfilDaCaixa):
+            self.c.roteador.rodar()
+        self.assertEqual([op for op in self.c.adaptador.operacoes if op[0] == "abrir"], [])
+        self.assertIsNone(self.c.roteador.dados["acao"])
+        self.assertFalse((self.c.estado.pasta / "trava").exists())
+
+    def test_depois_de_corrigir_o_perfil_a_mesma_issue_segue(self):
+        self.cenario()
+        self.c.conferidor.excecao = caixa.PerfilDaCaixa("sem perfil")
+        with self.assertRaises(caixa.PerfilDaCaixa):
+            self.c.roteador.rodar()
+        self.c.conferidor.excecao = None
+        self.c.rodar_ate("contrato")
+        self.assertEqual(self.c.roteador.etapa, "contrato")
 
 
 class EstadoGravadoACadaDecisao(Base):

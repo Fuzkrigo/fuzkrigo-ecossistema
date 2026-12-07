@@ -346,6 +346,27 @@ class AdaptadorFalso:
         return relativo
 
 
+class ConferidorFalso:
+    """Faz o papel de `caixa.conferir_perfil`: registra a chamada na lista de operações do
+    adaptador (para checar a ordem) e levanta ou mexe em algo se o teste mandar.
+    Stands in for `caixa.conferir_perfil`: records the call in the adapter's operation list
+    (to check the order) and raises or tampers with something if the test says so."""
+
+    def __init__(self, operacoes):
+        self.operacoes = operacoes
+        self.chamadas = []
+        self.excecao = None
+        self.gancho = None
+
+    def __call__(self, ai_jail, pasta, cli):
+        self.chamadas.append((ai_jail, Path(pasta), cli))
+        self.operacoes.append(("conferir", cli))
+        if self.gancho:
+            self.gancho()
+        if self.excecao:
+            raise self.excecao
+
+
 class Cenario:
     """Monta o `Roteador` com todos os falsos, numa pasta temporária.
     Builds the `Roteador` with every fake, in a temporary folder."""
@@ -359,6 +380,8 @@ class Cenario:
         self.relogio = RelogioFalso()
         self.adaptador = AdaptadorFalso(self.relogio, roteiro)
         self.git = GitFalso(base / "git")
+        self.ai_jail = Path("/opt/fake/ai-jail")
+        self.conferidor = ConferidorFalso(self.adaptador.operacoes)
         self.planejador = PlanejadorFalso(plano or plano_padrao())
         padrao = {TITULO_PADRAO_DA_VALIDACAO: "aprovar"} if padrao is None else padrao
         self.interface = InterfaceFalsa(*respostas, padrao=padrao)
@@ -373,6 +396,7 @@ class Cenario:
         return Roteador(
             "42", "fuzkrigo-ecossistema", self.catalogo, self.nos, self.grafo, self.estado,
             self.adaptador, self.git, self.planejador, self.interface, self.relogio, RAIZ, self.home,
+            self.ai_jail, self.conferidor,
         )
 
     def rodar_ate(self, etapa, maximo=5000):
