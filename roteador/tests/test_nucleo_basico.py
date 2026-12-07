@@ -552,6 +552,23 @@ class DigitacaoRecusada(Base):
         self.assertIn(("digitar", ident, linha), self.c.adaptador.operacoes)
         self.assertEqual(len(self.eventos_de_bloqueio()), 1)
 
+    def test_recusa_nao_conta_como_trabalho_feito_no_enviar_pendentes(self):  # mutação 42
+        """`enviar_pendentes()` devolve False quando a única coisa que houve foi a recusa: se devolvesse
+        True, o laço do núcleo repetiria o `send` sem pausa. `enviar_pendentes()` returns False when the
+        only thing that happened was the refusal: if it returned True, the core loop would repeat the
+        `send` with no pause."""
+        self.cenario()
+        self.c.adaptador.bloqueios = 10 ** 6
+        for _ in range(500):
+            if self.bloqueadas():
+                break
+            self.c.roteador.passo()
+        self.assertTrue(self.bloqueadas())
+        antes = len(self.bloqueadas())
+        self.assertIs(self.c.roteador.janelas.enviar_pendentes(), False)
+        self.assertEqual(len(self.bloqueadas()), antes + 1)
+        self.assertEqual([op for op in self.c.adaptador.operacoes if op[0] == "digitar"], [])
+
     def test_um_evento_por_rodada_bloqueada(self):
         self.cenario()
         adaptador, vistas = self.c.adaptador, set()

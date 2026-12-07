@@ -89,6 +89,17 @@ class Pronto(Base):
         self.responder("terminal wait", (1, erro_de_prazo(), ""))
         self.assertIs(self.adaptador.pronto("orca:term_1", 2), False)
 
+    def test_ok_que_nao_e_false_com_timeout_e_erro_e_nao_falso(self):  # mutação 41
+        """`ok: 0` ou `ok: null` não é `ok: false`: o `error.code` "timeout" ao lado deles não vale.
+        `ok: 0` or `ok: null` is not `ok: false`: the `error.code` "timeout" beside them does not count."""
+        for ok_estranho in (0, None, "", []):
+            with self.subTest(ok=ok_estranho):
+                resposta = {"ok": ok_estranho, "error": {"code": "timeout", "message": "timeout"}}
+                self.responder("terminal wait", (1, resposta, ""))
+                with self.assertRaises(AdaptadorErro) as contexto:
+                    self.adaptador.pronto("orca:term_1", 5)
+                self.assertIn("campo ok fora do formato", str(contexto.exception))
+
     def test_handle_velho_e_falso_e_outro_erro_sobe(self):
         self.assertIs(self.adaptador.pronto("orca:term_nao-existe", 5), False)
         self.responder("terminal wait", (1, erro_da_cli("outro_codigo"), ""))
@@ -111,6 +122,14 @@ class Digitar(Base):
 
     def test_agent_prompt_blocked_devolve_false(self):  # mutação 14
         self.assertIs(self.send(1, erro_da_cli(PROMPT_BLOQUEADO, effectsApplied=False)), False)
+
+    def test_ok_que_nao_e_false_com_agent_prompt_blocked_e_erro_e_nao_false(self):  # mutação 41
+        for ok_estranho in (0, None, "", []):
+            with self.subTest(ok=ok_estranho):
+                resposta = {"ok": ok_estranho, "error": {"code": PROMPT_BLOQUEADO, "message": PROMPT_BLOQUEADO}}
+                with self.assertRaises(AdaptadorErro) as contexto:
+                    self.send(1, resposta)
+                self.assertIn("campo ok fora do formato", str(contexto.exception))
 
     def test_handle_velho_devolve_false(self):
         self.assertIs(self.adaptador.digitar("orca:term_nao-existe", "Leia a instrução."), False)

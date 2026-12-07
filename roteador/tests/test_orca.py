@@ -10,6 +10,7 @@ With the fake CLI from `apoio_orca.py` (an in-memory `executar`): no case uses t
 depends on POSIX. One class runs the fake CLI as a process, to prove the `subprocess.run` path with
 exit code 1.
 """
+import os
 import subprocess
 import unittest
 
@@ -18,6 +19,12 @@ from roteador.tests.apoio import PODE_CRIAR_LINK
 from roteador.tests.apoio_orca import ORCA, BaseOrca as Base, envelope, erro_da_cli, linha_do_ps
 
 QUATRO_MIB = 4 * 1024 * 1024
+LIMITE_DO_PS = 10_000
+# chmod de pasta só barra o `lstat` no POSIX e fora do root / folder chmod only blocks `lstat` on POSIX and outside root
+SEM_PERMISSAO_DE_PASTA = not hasattr(os, "geteuid") or os.geteuid() == 0
+MOTIVO_SEM_PERMISSAO = (
+    "precisa de POSIX e de usuário que não seja root / needs POSIX and a non-root user"
+)
 
 
 class ChamadaDaCli(Base):
@@ -58,6 +65,15 @@ class ChamadaDaCli(Base):
         argv, opcoes = self.cli.chamadas[-1]
         self.assertEqual(argv[argv.index("--timeout-ms") + 1], "12000")
         self.assertGreater(opcoes["timeout"], 12)
+
+    def test_o_prazo_do_processo_acompanha_o_do_wait_acima_de_30_s(self):  # mutação 40
+        """Um prazo de espera maior que o do comando comum (30 s) não pode ser cortado pelo processo.
+        A wait timeout above the plain command timeout (30 s) must not be cut short by the process."""
+        ident = self.abrir()
+        self.adaptador.pronto(ident, 120)
+        argv, opcoes = self.cli.chamadas[-1]
+        self.assertEqual(argv[argv.index("--timeout-ms") + 1], "120000")
+        self.assertGreater(opcoes["timeout"], 120)
 
     def test_prazo_zero_nao_vira_timeout_ms_zero(self):
         ident = self.abrir()
@@ -153,6 +169,22 @@ class NenhumTextoDeTela(Base):
         self.assertIn("outro_codigo", mensagem)
         self.assertNotIn("SEGREDO", mensagem)
 
+    def test_stdout_sem_ok_com_stderr_vazio_nao_vaza_a_tela_na_mensagem(self):  # mutação 43
+        """Sem stderr, a mensagem diz `stderr vazio`; o stdout (com a tela) nunca entra no lugar dele.
+        With no stderr, the message says `stderr vazio`; the stdout (with the screen) never takes its place."""
+        saidas = (
+            {"result": {"terminal": {"handle": "term_1", "preview": "SEGREDO-DA-TELA"}}},
+            "SEGREDO-DA-TELA, e isto não é JSON",
+        )
+        for saida in saidas:
+            with self.subTest(saida=str(saida)[:30]):
+                self.responder("terminal show", (0, saida, ""))
+                with self.assertRaises(AdaptadorErro) as contexto:
+                    self.adaptador.vivo("orca:term_1")
+                mensagem = str(contexto.exception)
+                self.assertIn("stderr vazio", mensagem)
+                self.assertNotIn("SEGREDO", mensagem)
+
     def test_codigo_de_erro_fora_da_regra_vira_desconhecido(self):
         for codigo in ("a\x1b[2Jb", "x" * 65, 7, None, ""):
             with self.subTest(codigo=repr(codigo)[:20]):
@@ -238,6 +270,61 @@ class PastaDaIssue(Base):
                     self.abrir()
                 self.assertNotIn("terminal create", self.nomes())
 
+    def ps(self, total, truncado, linhas=()):
+        """Uma resposta do `worktree ps` / A `worktree ps` answer."""
+        corpo = {"worktrees": list(linhas), "totalCount": total, "truncated": truncado}
+        return 0, envelope(corpo), ""
+
+    def assertPsRecusadoSemSeguir(self, mensagem, chamadas_do_ps):
+        """Erro do adaptador citando `mensagem`, `chamadas_do_ps` vezes o `ps`, sem `repo add` nem `terminal create`.
+        Adapter error naming `mensagem`, `chamadas_do_ps` times the `ps`, with no `repo add` nor `terminal create`."""
+        with self.assertRaises(AdaptadorErro) as contexto:
+            self.abrir()
+        self.assertIn(mensagem, str(contexto.exception))
+        self.assertEqual(self.nomes().count("worktree ps"), chamadas_do_ps)
+        self.assertNotIn("repo add", self.nomes())
+        self.assertNotIn("terminal create", self.nomes())
+
+    def test_totalcount_booleano_com_truncated_nao_vira_limit_true(self):  # mutação 36
+        """`True` é `int` no Python: sem a conferência, a CLI receberia `--limit True`.
+        `True` is an `int` in Python: without the check, the CLI would get `--limit True`."""
+        self.responder("worktree ps", self.ps(True, True))
+        self.assertPsRecusadoSemSeguir("totalCount", 1)
+        self.assertFalse(any("--limit" in argv for argv in self.cli.comandos()))
+
+    def test_ps_que_continua_truncado_depois_do_limit_e_erro(self):  # mutação 37
+        self.responder("worktree ps", self.ps(2, True), self.ps(2, True))
+        self.assertPsRecusadoSemSeguir("continua truncada", 2)
+
+    def test_totalcount_fora_de_1_a_10000_com_truncated_e_erro_sem_o_segundo_ps(self):  # mutação 38
+        for total in (0, LIMITE_DO_PS + 1):
+            with self.subTest(total=total):
+                self.cli.chamadas.clear()
+                self.responder("worktree ps", self.ps(total, True))
+                self.assertPsRecusadoSemSeguir("totalCount fora de 1 a", 1)
+
+    def test_totalcount_nos_limites_1_e_10000_e_aceito(self):  # mutação 38 (bordas / edges)
+        for total in (1, LIMITE_DO_PS):
+            with self.subTest(total=total):
+                self.cli.chamadas.clear()
+                completo = self.ps(total, False, [linha_do_ps(self.pasta, "r")])
+                self.responder("worktree ps", self.ps(total, True), completo)
+                self.abrir()
+                self.assertEqual(self.cli.comandos()[1], ["worktree", "ps", "--limit", str(total), "--json"])
+
+    def test_linha_do_ps_que_nao_e_objeto_e_erro_e_nada_e_registrado(self):  # mutação 39
+        """Linha sem `path` é ignorada, mas a que nem é objeto continua sendo erro (decisão de 07/12).
+        A row without `path` is ignored, but one that is not even an object is still an error (Dec 7 decision)."""
+        casos = {
+            "texto": ["texto"], "lista": [[1]], "número": [7], "nulo": [None],
+            "depois da linha certa": [linha_do_ps(self.pasta, "r"), "texto"],
+        }
+        for nome, linhas in casos.items():
+            with self.subTest(nome):
+                self.cli.chamadas.clear()
+                self.responder("worktree ps", self.ps(len(linhas), False, linhas))
+                self.assertPsRecusadoSemSeguir("linha que não é objeto", 1)
+
     def test_linha_sem_path_ou_com_path_que_nao_e_texto_e_ignorada(self):
         """O `ps` lista espaços de outros projetos e ambientes: uma linha alheia fora do formato
         não derruba a abertura (decisão de 07/12). The `ps` lists workspaces of other projects and
@@ -316,6 +403,16 @@ class OrcaYaml(Base):
         alvo.write_text("x: 1\n", encoding="utf-8")
         (self.pasta / "orca.yaml").symlink_to(alvo)
         self.assertRecusado()
+
+    @unittest.skipIf(SEM_PERMISSAO_DE_PASTA, MOTIVO_SEM_PERMISSAO)
+    def test_falha_do_lstat_que_nao_e_nao_existe_barra_o_registro(self):  # mutação 35
+        """Pasta sem permissão de busca: o `lstat` falha com EACCES, não com "não existe". Falha fechado (D4).
+        Folder without search permission: `lstat` fails with EACCES, not "does not exist". Fails closed (D4)."""
+        self.pasta.chmod(0o600)
+        try:
+            self.assertRecusado()
+        finally:
+            self.pasta.chmod(0o700)
 
     def test_sem_orca_yaml_o_repo_add_roda(self):
         (self.pasta / "orca.yml").write_text("x: 1\n", encoding="utf-8")
