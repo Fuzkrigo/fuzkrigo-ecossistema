@@ -194,7 +194,15 @@ def _ler_por_dir_fd(raiz, partes, limite):
             for nome in partes[:-1]:
                 atual = os.open(nome, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=atual)
                 pilha.callback(os.close, atual)
-            descritor = os.open(partes[-1], os.O_RDONLY | os.O_NOFOLLOW, dir_fd=atual)
+            # O_NONBLOCK: o `open` de um FIFO espera um escritor, e um agente cria FIFO sem privilégio.
+            # Com ele o `open` volta na hora e o `fstat` abaixo recusa o que não é arquivo comum.
+            # Num arquivo comum não muda a leitura (mesmo padrão de `leitura.py`).
+            # O_NONBLOCK: opening a FIFO waits for a writer, and an agent can create a FIFO unprivileged.
+            # With it the `open` returns at once and the `fstat` below refuses anything not a regular file.
+            # On a regular file it does not change the read (same pattern as `leitura.py`).
+            descritor = os.open(
+                partes[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=atual,
+            )
         except FileNotFoundError:
             return None
         with os.fdopen(descritor, "rb") as arquivo:

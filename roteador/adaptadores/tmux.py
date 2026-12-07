@@ -31,7 +31,11 @@ PADRAO_DO_IDENTIFICADOR = re.compile(r"tmux:(%[0-9]+)")
 PADRAO_DO_PANE = re.compile(r"%[0-9]+")
 # O que o tmux diz quando o pane ou o servidor já não existem; fechar de novo não é erro.
 # What tmux says when the pane or the server no longer exist; closing again is not an error.
-JA_FECHADO = ("can't find", "no server running", "error connecting")
+# "server exited unexpectedly": ao matar o último pane a sessão acaba e o servidor sai; um segundo
+# `kill-pane` alcança o servidor enquanto ele sai (corrida vista no CI do Linux).
+# "server exited unexpectedly": killing the last pane ends the session and the server exits; a
+# second `kill-pane` reaches the server while it is exiting (a race seen on the Linux CI).
+JA_FECHADO = ("can't find", "no server running", "error connecting", "server exited unexpectedly")
 # As suas teclas e o mouse vêm primeiro; as linhas de segurança vêm depois, para valerem por cima.
 # Your keys and mouse come first; the security lines come after, so they win.
 CONF = "\n".join((

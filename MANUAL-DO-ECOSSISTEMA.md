@@ -789,7 +789,7 @@ A configuração da máquina versionada (`maquina/`) tem a suíte própria, com 
 da raiz com `python3 -m unittest discover -s maquina/tests -v` (`py -3` no Windows). Os 32 do
 `agentes.bash` (atalhos e `gitc`) usam o `git` e precisam do `bash`; sem o `bash`, ficam pulados.
 
-O catálogo, os perfis e o protocolo de entrega da Orquestração v2 (`roteador/`) ficam na suíte própria, com 729 casos, rodada
+O catálogo, os perfis e o protocolo de entrega da Orquestração v2 (`roteador/`) ficam na suíte própria, com 736 casos, rodada
 a partir da raiz com `python3 -m unittest discover -s roteador/tests -t . -v` (`py -3` no Windows). O
 `-t .` é necessário porque a prova da linha de shell usa a base de testes da `maquina/`, e ela
 precisa do `bash`. Os casos do adaptador tmux que usam o tmux de verdade (socket e pasta de sockets
@@ -844,5 +844,5 @@ outro terminal: `tmux -L fuzkrigo-roteador attach -t <repo>-fumaca`.
 
 No GitHub, o workflow `.github/workflows/testes.yml` roda as quatro suítes a cada push na `main` e
 a cada pull request, em Linux e em Windows, com `node` e `bash` presentes (e `tmux` no Linux). No Windows ficam pulados os casos que dependem do
-tmux e do modo POSIX dos arquivos, que só existem no WSL. Ele é o CI deste repositório e não se confunde com o `references/github/workflows/ci.yml`,
+tmux, do modo POSIX dos arquivos, do `bash` e do Git da worktree, que só valem no WSL. Ele é o CI deste repositório e não se confunde com o `references/github/workflows/ci.yml`,
 que é o modelo copiado para cada projeto em A3.
