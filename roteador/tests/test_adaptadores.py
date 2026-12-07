@@ -112,5 +112,28 @@ class ComandoDaJanela(unittest.TestCase):
                 self.assertEqual(processo.stdout.strip(), pasta.as_posix(), processo.stderr)
 
 
+
+class ContratoDoAdaptador(unittest.TestCase):
+    """Todo adaptador tem cada método do protocolo `Adaptador` (2d-5b: `causa_da_saida` entrou nele,
+    e não como método opcional, para um nome errado não passar calado).
+    Every adapter has each method of the `Adaptador` protocol (2d-5b: `causa_da_saida` joined it,
+    not as an optional method, so a wrong name does not pass silently)."""
+
+    def test_o_protocolo_tem_os_seis_metodos(self):
+        from roteador.interfaces import Adaptador
+        metodos = {nome for nome in vars(Adaptador) if not nome.startswith("_")}
+        self.assertEqual(metodos, {"abrir", "pronto", "digitar", "vivo", "fechar", "causa_da_saida"})
+
+    def test_cada_adaptador_implementa_todo_o_protocolo(self):
+        from roteador.adaptadores.orca import AdaptadorOrca
+        from roteador.adaptadores.tmux import AdaptadorTmux
+        from roteador.interfaces import Adaptador
+        from roteador.tests.falsos import AdaptadorFalso
+        metodos = [nome for nome in vars(Adaptador) if not nome.startswith("_")]
+        for classe in (AdaptadorTmux, AdaptadorOrca, AdaptadorFalso):
+            for nome in metodos:
+                with self.subTest(classe=classe.__name__, metodo=nome):
+                    self.assertTrue(callable(getattr(classe, nome, None)))
+
 if __name__ == "__main__":
     unittest.main()

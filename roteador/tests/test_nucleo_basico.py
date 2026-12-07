@@ -516,6 +516,62 @@ class JanelaNaoPronta(Base):
         self.assertEqual(self.c.roteador.dados["voltas"], {})
 
 
+class DigitacaoRecusada(Base):
+    """`digitar` devolvendo False (o Orca com um menu de permissão ou confiança na tela, 2d-5b):
+    a linha fica pendente, sem marca de ação, com um só `janela_bloqueada` por rodada, e sai quando
+    o adaptador libera. `digitar` returning False (Orca with a permission or trust menu on screen):
+    the line stays pending, with no action mark, a single `janela_bloqueada` per round, and goes
+    out when the adapter lets it through."""
+
+    def bloqueadas(self):
+        return [op for op in self.c.adaptador.operacoes if op[0] == "bloqueado"]
+
+    def eventos_de_bloqueio(self):
+        return [e for e in self.c.eventos() if e["tipo"] == "janela_bloqueada"]
+
+    def test_linha_recusada_fica_pendente_sem_marca_e_sai_quando_o_adaptador_libera(self):  # mutação 16
+        self.cenario()
+        self.c.adaptador.bloqueios = 10 ** 6
+        for _ in range(500):
+            if len(self.bloqueadas()) >= 3:
+                break
+            self.c.roteador.passo()
+        self.assertGreaterEqual(len(self.bloqueadas()), 3)
+        _, ident, linha = self.bloqueadas()[0]
+        self.assertEqual({op[1:] for op in self.bloqueadas()}, {(ident, linha)})
+        gravado = self.c.estado.ler()
+        self.assertIsNone(gravado["acao"])
+        self.assertIn(linha, [job["linha"] for job in gravado["esperando"]])
+        self.assertNotIn(("digitar", ident, linha), self.c.adaptador.operacoes)
+        (evento,) = self.eventos_de_bloqueio()
+        job = next(j for j in gravado["esperando"] if j["linha"] == linha)
+        self.assertEqual((evento["janela"], evento["agente"], evento["rodada"]),
+                         (job["janela"], job["agente"], job["rodada"]))
+        self.c.adaptador.bloqueios = 0
+        self.c.rodar_ate("revisao")
+        self.assertIn(("digitar", ident, linha), self.c.adaptador.operacoes)
+        self.assertEqual(len(self.eventos_de_bloqueio()), 1)
+
+    def test_um_evento_por_rodada_bloqueada(self):
+        self.cenario()
+        adaptador, vistas = self.c.adaptador, set()
+        original = adaptador.digitar
+
+        def digitar(ident, linha):
+            if linha not in vistas:
+                vistas.add(linha)
+                adaptador.operacoes.append(("bloqueado", ident, linha))
+                return False
+            return original(ident, linha)
+
+        adaptador.digitar = digitar
+        self.c.rodar_ate("revisao")
+        eventos = self.eventos_de_bloqueio()
+        self.assertGreaterEqual(len(vistas), 2)
+        self.assertEqual(len(eventos), len(vistas))
+        self.assertEqual(len({(e["janela"], e["rodada"]) for e in eventos}), len(eventos))
+
+
 class FaixasPerigosas(Base):
     def test_worktree_de_faixa_que_contem_o_estado_e_recusada(self):
         self.cenario()

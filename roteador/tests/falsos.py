@@ -264,6 +264,8 @@ class AdaptadorFalso:
         self.conhecidas = {}
         self.consumidas = {}
         self.nao_prontos = 0
+        self.bloqueios = 0
+        self.causas = {}
         self.agentes = []
 
     def abrir(self, titulo, pasta, linha):
@@ -282,12 +284,23 @@ class AdaptadorFalso:
         return True
 
     def digitar(self, ident, linha):
+        """`bloqueios` > 0 recusa a digitação (como o Orca com um menu na tela) e devolve False.
+        `bloqueios` > 0 refuses the typing (like Orca with a menu on screen) and returns False."""
+        if self.bloqueios > 0:
+            self.bloqueios -= 1
+            self.operacoes.append(("bloqueado", ident, linha))
+            return False
         self.operacoes.append(("digitar", ident, linha))
         self.linhas.append(linha)
         self._reagir(ident, linha)
+        return True
 
     def vivo(self, ident):
         return self.janelas[ident]["aberta"]
+
+    def causa_da_saida(self, ident):
+        """None, como o tmux, salvo se o teste der uma causa / None, like tmux, unless the test sets one."""
+        return self.causas.get(ident)
 
     def fechar(self, ident):
         self.operacoes.append(("fechar", ident))
