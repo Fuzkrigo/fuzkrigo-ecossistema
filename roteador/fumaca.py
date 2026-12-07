@@ -1,5 +1,5 @@
-"""python3 -m roteador.fumaca: o teste de fumaça de cada adaptador (briefing 2d-5a, seção 1.7).
-python3 -m roteador.fumaca: each adapter's smoke test (briefing 2d-5a, section 1.7).
+"""python3 -m roteador.fumaca: o teste de fumaça de cada adaptador (briefing 2d-5a, seção 1.7; Orca no 2d-5b).
+python3 -m roteador.fumaca: each adapter's smoke test (briefing 2d-5a, section 1.7; Orca in 2d-5b).
 
 Repete pelo código o teste O5: para cada agente, abre a janela de verdade, espera a primeira
 entrega (um arquivo), vê a janela ficar pronta, digita a segunda linha, espera a segunda entrega e
@@ -10,20 +10,27 @@ Repeats test O5 through code: for each agent, opens the real window, waits for t
 closes. Exits 0 only if every step of every agent passed. The user runs it, outside the jail, after
 checking the PR: it is new code talking to real agents.
 
+Com `--plataforma orca`, a CLI do Orca vem do `ORCA_CLI_COMMAND` ou de `~/.orca/cli/bin/orca`,
+nunca do PATH: rode numa aba de shell do Orca.
+With `--plataforma orca`, the Orca CLI comes from `ORCA_CLI_COMMAND` or `~/.orca/cli/bin/orca`,
+never from PATH: run it in an Orca shell tab.
+
 Os arquivos de entrega levam um id da execução no nome: ficam no repositório de teste, e sem o id uma
 segunda execução aceitaria os da primeira.
 The delivery files carry a run id in the name: they stay in the test repository, and without the id a
 second run would accept the first one's.
 """
 import argparse
+import os
 import sys
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from roteador import caixa, catalogo, escrita, executaveis, lancador, mensagens, papel
 from roteador.adaptadores import AdaptadorErro
+from roteador.adaptadores.orca import AdaptadorOrca, caminho_da_cli
 from roteador.adaptadores.tmux import SOCKET_PADRAO, AdaptadorTmux
 from roteador.estado import Estado, EstadoRecusado
 from roteador.limpeza import linha_segura
@@ -31,7 +38,7 @@ from roteador.linha import RAIZ
 from roteador.relogio import RelogioDoSistema
 
 AGENTES_PADRAO = ("orquestrador", "backend", "docstrings")
-PLATAFORMAS = ("tmux",)
+PLATAFORMAS = ("tmux", "orca")
 ETAPAS = ("abriu", "entrega 1", "pronto", "digitou", "entrega 2", "fechou")
 OK, FALHOU, PULADA = "ok", "FALHOU", "-"
 PASTA_DA_FUMACA = (".orquestra", "fumaca")
@@ -57,9 +64,14 @@ class Dependencias:
     criar_adaptador: Callable[..., Any]
     relogio: Any
     home: Path
+    ambiente: Mapping[str, str]
 
 
 def _criar_adaptador(plataforma, programa, estado, relogio, sessao):
+    """O Orca não usa relógio nem pasta de estado: o `terminal wait` conta o tempo sozinho.
+    Orca uses neither clock nor state folder: `terminal wait` counts time by itself."""
+    if plataforma == "orca":
+        return AdaptadorOrca(programa)
     return AdaptadorTmux(programa, SOCKET_PADRAO, estado.pasta, relogio, sessao)
 
 
@@ -67,6 +79,7 @@ def dependencias_reais():
     return Dependencias(
         resolver=executaveis.resolver, conferir_perfil=caixa.conferir_perfil,
         criar_adaptador=_criar_adaptador, relogio=RelogioDoSistema(), home=Path.home(),
+        ambiente=os.environ,
     )
 
 
@@ -165,7 +178,9 @@ class Fumaca:
             resultado["pronto"] = FALHOU
             return
         resultado["pronto"] = OK
-        self.adaptador.digitar(ident, PROMPT_2.format(caminho=self._caminho(chave, 2)))
+        if not self.adaptador.digitar(ident, PROMPT_2.format(caminho=self._caminho(chave, 2))):
+            resultado["digitou"] = FALHOU
+            return
         resultado["digitou"] = OK
         resultado["entrega 2"] = self._esperar_entrega(chave, 2, "OK2")
 
@@ -182,10 +197,19 @@ class Fumaca:
         return [(chave, self.rodar_agente(chave)) for chave in chaves]
 
 
+def _programa(plataforma, deps, pasta):
+    """O tmux pelo PATH; o Orca pelo `ORCA_CLI_COMMAND` ou pelo wrapper, nunca pelo nome.
+    Os dois passam por `executaveis.resolver`, com a pasta em `proibidas`.
+    tmux through PATH; Orca through `ORCA_CLI_COMMAND` or the wrapper, never by name. Both go
+    through `executaveis.resolver`, with the folder in `proibidas`."""
+    nome = str(caminho_da_cli(deps.ambiente, deps.home)) if plataforma == "orca" else plataforma
+    return deps.resolver(nome, deps.home, proibidas=(pasta,))
+
+
 def _executar(args, agentes, chaves, deps):
     pasta = args.pasta
     ai_jail = deps.resolver("ai-jail", deps.home, proibidas=(pasta,))
-    programa = deps.resolver(args.plataforma, deps.home, proibidas=(pasta,))
+    programa = _programa(args.plataforma, deps, pasta)
     estado = Estado.abrir(repo=pasta.name, issue="fumaca", worktree=pasta, home=deps.home)
     adaptador = deps.criar_adaptador(
         args.plataforma, programa, estado, deps.relogio, f"{pasta.name}-fumaca",

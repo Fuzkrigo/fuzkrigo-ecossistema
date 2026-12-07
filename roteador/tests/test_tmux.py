@@ -219,7 +219,7 @@ class ComExecutorFalso(unittest.TestCase):
 
     def test_digitar_manda_o_texto_literal_com_l_e_dois_hifens_e_depois_o_enter_separado(self):
         adaptador = self.adaptador()
-        adaptador.digitar("tmux:%7", "Enter C-c -x $(echo pwn)")
+        self.assertIs(adaptador.digitar("tmux:%7", "Enter C-c -x $(echo pwn)"), True)
         self.assertEqual(self.eventos, [
             ("tmux", ["send-keys", "-t", "%7", "-l", "--", "Enter C-c -x $(echo pwn)"]),
             ("dormir", 0.3),
@@ -263,6 +263,12 @@ class ComExecutorFalso(unittest.TestCase):
         adaptador = self.adaptador({"display-message": FileNotFoundError("sem tmux")})
         with self.assertRaises(AdaptadorErro):
             adaptador.vivo("tmux:%7")
+
+    def test_causa_da_saida_e_none_sem_chamar_o_tmux(self):
+        """O tmux não diz por que o pane saiu (2d-5b) / tmux does not say why the pane exited."""
+        adaptador = self.adaptador()
+        self.assertIsNone(adaptador.causa_da_saida("tmux:%7"))
+        self.assertEqual(self.tmux.chamadas, [])
 
     # -- fechar / close --
 

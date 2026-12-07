@@ -150,7 +150,9 @@ class AdaptadorTmux:
 
     def digitar(self, ident, linha):
         """Digita `linha` literal (`-l`, depois de `--`) e só depois manda o Enter, separado.
-        Types `linha` literally (`-l`, after `--`) and only then sends Enter, separately."""
+        O tmux não recusa digitação: devolve sempre True (o erro dele sobe como `AdaptadorErro`).
+        Types `linha` literally (`-l`, after `--`) and only then sends Enter, separately. tmux
+        does not refuse typing: always returns True (its error rises as `AdaptadorErro`)."""
         pane = self._pane(ident)
         if (not isinstance(linha, str) or not linha or len(linha) > LIMITE_DA_LINHA
                 or tem_controle(linha)):
@@ -158,11 +160,16 @@ class AdaptadorTmux:
         self._exigir("send-keys", "-t", pane, "-l", "--", linha)
         self._relogio.dormir(PAUSA_ANTES_DO_ENTER_S)
         self._exigir("send-keys", "-t", pane, "Enter")
+        return True
 
     def vivo(self, ident):
         """True se o processo da janela roda; `remain-on-exit` deixa a tela da morta, e ela conta como morta.
         True if the window process runs; `remain-on-exit` keeps a dead one's screen, and it counts as dead."""
         return self._vivo(self._pane(ident))
+
+    def causa_da_saida(self, ident):
+        """O tmux não diz por que o pane saiu / tmux does not say why the pane exited."""
+        return None
 
     def fechar(self, ident):
         """Mata o pane; um pane que já não existe não é erro / Kills the pane; a pane that is gone is not an error."""

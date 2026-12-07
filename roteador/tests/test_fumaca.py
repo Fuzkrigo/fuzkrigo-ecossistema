@@ -30,9 +30,10 @@ class AdaptadorDeFumaca:
     """Um agente falso: cria `<chave>-<id>-1.txt` ao abrir e `-2.txt` ao receber a segunda linha.
     A fake agent: creates `<key>-<id>-1.txt` on opening and `-2.txt` on receiving the second line."""
 
-    def __init__(self, omitir=(), conteudo=None, nao_pronto=(), nao_fecha=(), fifo=()):
+    def __init__(self, omitir=(), conteudo=None, nao_pronto=(), nao_fecha=(), fifo=(), recusa_digitar=()):
         self.omitir, self.conteudo, self.fifo = set(omitir), conteudo or {}, set(fifo)
         self.nao_pronto, self.nao_fecha = set(nao_pronto), set(nao_fecha)
+        self.recusa_digitar = set(recusa_digitar)
         self.operacoes, self.janelas = [], {}
 
     def chave(self, ident):
@@ -50,8 +51,12 @@ class AdaptadorDeFumaca:
         return self.chave(ident) not in self.nao_pronto
 
     def digitar(self, ident, linha):
+        if self.chave(ident) in self.recusa_digitar:
+            self.operacoes.append(("recusou", self.chave(ident)))
+            return False
         self.operacoes.append(("digitar", self.chave(ident)))
         self._agir(ident, linha, 2)
+        return True
 
     def vivo(self, ident):
         return self.janelas[ident]["viva"]
@@ -74,7 +79,7 @@ class AdaptadorDeFumaca:
                         encoding="utf-8")
 
 
-class Fumaca(unittest.TestCase):
+class BaseDaFumaca(unittest.TestCase):
     def setUp(self):
         temporaria = tempfile.TemporaryDirectory()
         self.addCleanup(temporaria.cleanup)
@@ -87,6 +92,7 @@ class Fumaca(unittest.TestCase):
         self.adaptador = AdaptadorDeFumaca()
         self.resolvidos, self.conferencias, self.criacoes = [], [], []
         self.recusa_do_perfil = None
+        self.ambiente = {}
 
     def conferir(self, ai_jail, pasta, cli):
         self.conferencias.append((ai_jail, Path(pasta), cli))
@@ -105,6 +111,7 @@ class Fumaca(unittest.TestCase):
         deps = fumaca.Dependencias(
             resolver=resolver or self.resolver, conferir_perfil=self.conferir,
             criar_adaptador=self.criar_adaptador, relogio=self.relogio, home=self.home,
+            ambiente=self.ambiente,
         )
         saida, erro = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(saida), contextlib.redirect_stderr(erro):
@@ -119,6 +126,8 @@ class Fumaca(unittest.TestCase):
         (linha,) = [x for x in saida.splitlines() if x.startswith(chave)]
         return linha.split()[1:]
 
+
+class Fumaca(BaseDaFumaca):
     # -- tudo certo / all well --
 
     def test_tudo_certo_sai_0_com_a_tabela_toda_ok(self):
@@ -238,6 +247,13 @@ class Fumaca(unittest.TestCase):
         self.assertEqual(self.linha_da_tabela(saida, "backend"), ["ok", "ok", "FALHOU", "-", "-", "ok"])
         self.assertNotIn(("digitar", "backend"), self.adaptador.operacoes)
 
+    def test_digitacao_recusada_pelo_adaptador_reprova_e_pula_a_entrega_2(self):
+        """O `digitar` do Orca devolve False com um menu na tela (2d-5b) / Orca's `digitar` returns False."""
+        self.adaptador = AdaptadorDeFumaca(recusa_digitar={"backend"})
+        codigo, saida, _ = self.padrao("--agentes", "backend")
+        self.assertEqual(codigo, 1)
+        self.assertEqual(self.linha_da_tabela(saida, "backend"), ["ok", "ok", "ok", "FALHOU", "-", "ok"])
+
     def test_janela_que_continua_viva_depois_de_fechar_reprova(self):
         self.adaptador = AdaptadorDeFumaca(nao_fecha={"backend"})
         codigo, saida, _ = self.padrao("--agentes", "backend")
@@ -291,7 +307,7 @@ class Fumaca(unittest.TestCase):
 
     def test_argumentos_invalidos_saem_com_2(self):
         casos = {
-            "plataforma orca ainda não existe": ["--plataforma", "orca", "--pasta", str(self.pasta)],
+            "plataforma desconhecida": ["--plataforma", "screen", "--pasta", str(self.pasta)],
             "sem plataforma": ["--pasta", str(self.pasta)],
             "sem pasta": ["--plataforma", "tmux"],
             "pasta que não existe": ["--plataforma", "tmux", "--pasta", str(self.base / "nao-existe")],
@@ -310,6 +326,66 @@ class Fumaca(unittest.TestCase):
                 self.assertEqual(saida, "")
                 self.assertTrue(erro.strip())
                 self.assertEqual(self.criacoes, [])
+
+
+
+class FumacaNoOrca(BaseDaFumaca):
+    """`--plataforma orca` (2d-5b): o `orca` vem do `ORCA_CLI_COMMAND` ou do wrapper em
+    `~/.orca/cli/bin/orca`, nunca do PATH (o wrapper não está no PATH de um terminal comum).
+    `--plataforma orca`: `orca` comes from `ORCA_CLI_COMMAND` or the wrapper in
+    `~/.orca/cli/bin/orca`, never from PATH (the wrapper is not on a plain terminal's PATH)."""
+
+    def setUp(self):
+        super().setUp()
+        self.wrapper = self.home / ".orca" / "cli" / "bin" / "orca"
+        self.wrapper.parent.mkdir(parents=True)
+        self.wrapper.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    def orca(self, *extra):
+        return self.roda("--plataforma", "orca", "--pasta", str(self.pasta), "--timeout", "5", *extra)
+
+    def test_o_orca_e_resolvido_pelo_wrapper_e_nunca_pelo_nome(self):  # mutação 34
+        codigo, _, erro = self.orca()
+        self.assertEqual(codigo, 0, erro)
+        self.assertEqual([r[0] for r in self.resolvidos], ["ai-jail", str(self.wrapper)])
+        for _, home, proibidas in self.resolvidos:
+            self.assertEqual(home, self.home)
+            self.assertIn(self.pasta, proibidas)
+
+    def test_orca_cli_command_vem_antes_do_wrapper(self):
+        outro = self.base / "outra" / "orca"
+        self.ambiente = {"ORCA_CLI_COMMAND": str(outro)}
+        self.orca()
+        self.assertEqual(self.resolvidos[1][0], str(outro))
+
+    def test_orca_cli_command_relativo_e_recusado(self):
+        self.ambiente = {"ORCA_CLI_COMMAND": "orca"}
+        codigo, _, erro = self.orca()
+        self.assertEqual(codigo, 1)
+        self.assertIn("ORCA_CLI_COMMAND", erro)
+        self.assertEqual(self.criacoes, [])
+
+    def test_sem_orca_a_fumaca_para_e_manda_rodar_numa_aba_de_shell_do_orca(self):
+        self.wrapper.unlink()
+        codigo, saida, erro = self.orca()
+        self.assertEqual(codigo, 1)
+        self.assertIn("aba de shell do Orca", erro)
+        self.assertEqual(self.criacoes, [])
+        self.assertNotIn("orca", " ".join(r[0] for r in self.resolvidos))
+
+    def test_cria_o_adaptador_orca_com_o_programa_resolvido(self):
+        self.orca()
+        (plataforma, programa, _, _, sessao), = self.criacoes
+        self.assertEqual((plataforma, programa, sessao),
+                         ("orca", Path(f"/opt/fake/{self.wrapper}"), "orquestra-teste-fumaca"))
+
+    def test_a_fabrica_real_cria_o_adaptador_orca(self):
+        from roteador.adaptadores.orca import AdaptadorOrca
+        adaptador = fumaca._criar_adaptador("orca", Path("/x/orca"), None, self.relogio, "s-fumaca")
+        self.assertIsInstance(adaptador, AdaptadorOrca)
+
+    def test_as_dependencias_reais_leem_o_ambiente_do_processo(self):
+        self.assertIs(fumaca.dependencias_reais().ambiente, os.environ)
 
 
 if __name__ == "__main__":

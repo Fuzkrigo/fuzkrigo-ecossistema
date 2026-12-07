@@ -113,6 +113,20 @@ class JanelaMorta(Base):
         self.assertEqual(len([e for e in self.c.eventos() if e["tipo"] == "janela_abandonada"]), 1)
         self.assertInterfaceSemSobras()
 
+    def test_a_causa_da_saida_do_adaptador_vai_no_evento_janela_abandonada(self):
+        """O Orca diz por que a janela fechou (`exited`, `operator_close` ou `desconhecido`); o tmux, None.
+        Orca says why the window closed; tmux says None (2d-5b)."""
+        for causa in ("operator_close", None):
+            with self.subTest(causa=causa):
+                self.respostas = [(TITULO_DA_JANELA, "reabrir")]
+                self.abrir_e_matar({("spec", "analista-spec", None, 1): silencio()})
+                self.c.adaptador.causas["j1"] = causa
+                self.c.roteador = self.c.novo_roteador()
+                self.c.rodar_ate("contrato")
+                (evento,) = [e for e in self.c.eventos() if e["tipo"] == "janela_abandonada"]
+                self.assertIn("causa", evento)
+                self.assertEqual(evento["causa"], causa)
+
     def test_janela_morta_sem_entrega_e_parar_encerra_sem_abrir_nada_e_pergunta_de_novo(self):
         self.respostas = [(TITULO_DA_JANELA, "parar"), (TITULO_DA_JANELA, "reabrir")]
         self.abrir_e_matar({("spec", "analista-spec", None, 1): silencio()})

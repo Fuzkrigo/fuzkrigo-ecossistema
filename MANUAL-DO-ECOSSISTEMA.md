@@ -789,11 +789,12 @@ A configuração da máquina versionada (`maquina/`) tem a suíte própria, com 
 da raiz com `python3 -m unittest discover -s maquina/tests -v` (`py -3` no Windows). Os 32 do
 `agentes.bash` (atalhos e `gitc`) usam o `git` e precisam do `bash`; sem o `bash`, ficam pulados.
 
-O catálogo, os perfis e o protocolo de entrega da Orquestração v2 (`roteador/`) ficam na suíte própria, com 736 casos, rodada
+O catálogo, os perfis e o protocolo de entrega da Orquestração v2 (`roteador/`) ficam na suíte própria, com 813 casos, rodada
 a partir da raiz com `python3 -m unittest discover -s roteador/tests -t . -v` (`py -3` no Windows). O
 `-t .` é necessário porque a prova da linha de shell usa a base de testes da `maquina/`, e ela
 precisa do `bash`. Os casos do adaptador tmux que usam o tmux de verdade (socket e pasta de sockets
-temporários, nunca o seu servidor de sempre) pulam sem o `tmux` no PATH e no Windows. A pasta traz o catálogo de agentes, a montagem do texto e da linha de comando de cada um, o protocolo
+temporários, nunca o seu servidor de sempre) pulam sem o `tmux` no PATH e no Windows. Os do adaptador Orca usam uma CLI falsa e
+nunca o Orca de verdade; só os dois casos de link do `orca.yaml` pulam, onde não se pode criar link. A pasta traz o catálogo de agentes, a montagem do texto e da linha de comando de cada um, o protocolo
 de entrega (a limpeza de texto, os nós que recebem entrega e a leitura e validação do JSON do agente)
 e o núcleo do roteador (decisões, estado e retomada): escrita segura em pasta de agente, estado da
 issue fora da caixa, o grafo como dado (`grafo.toml`), as mensagens, as interfaces e o núcleo com o
@@ -805,7 +806,7 @@ junção com o Integrador, o fechamento das janelas, a pergunta da documentaçã
 Em qualquer pergunta, "parar" encerra o `rodar()` com as janelas como estão, e rodar de novo
 continua do mesmo ponto; um `Roteador` novo, criado do estado gravado, retoma a issue, e uma ação
 iniciada e não confirmada ou uma janela morta sem entrega chamam você em vez de se repetir às
-cegas. O roteador já abre janela de verdade pelo tmux (2d-5a; o Orca entra no 2d-5b), mas ainda não
+cegas. O roteador já abre janela de verdade pelo tmux (2d-5a) e pelo Orca (2d-5b), mas ainda não
 mexe em git nem roda o Gate de verdade (2d-6): isso entra por interface e é provado com falsos.
 `python3 -m roteador.linha <agente> ...` mostra a linha de um agente.
 
@@ -834,6 +835,28 @@ seu `~/.tmux.conf` (teclas e mouse), mas desliga por cima título de janela, ár
 morreu fica na tela até o roteador fechá-la. Não digite na janela de um agente enquanto o roteador
 trabalha.
 
+**Assistir aos agentes no Orca (2d-5b).** O roteador fala com o Orca pela CLI dele e registra a pasta
+da issue como `folder` (nunca como repositório git): ela aparece na lista de espaços do Orca, e cada
+agente é uma aba de terminal dentro dela. É só abrir o espaço na interface do Orca. Como no tmux, não
+digite na aba de um agente enquanto o roteador trabalha. O roteador nunca esquece a pasta no Orca.
+Quando o Orca recusa a digitação (um menu de permissão ou de confiança na tela), a linha fica
+pendente e o roteador registra `janela_bloqueada` uma vez por rodada; o prazo do nó chama você se a
+tela não liberar. Quando uma janela do Orca fecha sem entrega, o `janela_abandonada` traz a causa
+(`exited`, `operator_close` ou `desconhecido`); no tmux ela não existe.
+
+**O `orca.yaml` e as configurações do Orca (D4).** O Orca roda o `orca.yaml` da raiz de uma pasta no
+host, **fora da caixa**: o Script de Configuração quando o espaço é criado e o Script de Arquivamento
+antes de ele ser removido. Por isso:
+- **o roteador recusa registrar pasta que tenha `orca.yaml`** (arquivo, pasta, link, até link
+  quebrado): `AdaptadorErro`, e nada é registrado;
+- **"Formatar ao salvar" fica desligado** (é o padrão): ligado, o formatador do projeto
+  (`npx --no-install prettier`) usaria o `node_modules` da pasta, fora da caixa;
+- **as três regras da limpeza automática ficam desligadas** (a limpeza em si está ativada, e é
+  assim que deve ficar): ligadas, removeriam espaços, rodando o Script de Arquivamento e apagando a
+  branch e o histórico do Claude e do Codex;
+- **nunca remova pela interface do Orca uma pasta de issue sem antes conferir se ela tem
+  `orca.yaml`**: o Orca o roda fora da caixa na remoção, e a guarda do roteador só vale no registro.
+
 **Fumaça.** `python3 -m roteador.fumaca --plataforma tmux --pasta <worktree>` (o `orquestra-teste`
 tem perfil para os três programas) abre um agente de cada CLI (Claude Sonnet, Codex e Antigravity),
 pede um arquivo, espera, digita a segunda linha, espera o segundo arquivo e fecha. Sai 0 só se toda
@@ -841,6 +864,16 @@ etapa de todo agente passou, e imprime uma tabela (abriu, entrega 1, pronto, dig
 fechou). Rode fora da caixa, depois de conferir o código: ele fala com agentes de verdade. Os
 arquivos ficam em `.orquestra/fumaca/` da pasta, com um id da execução no nome. Para assistir, em
 outro terminal: `tmux -L fuzkrigo-roteador attach -t <repo>-fumaca`.
+
+**Fumaça no Orca.** `python3 -m roteador.fumaca --plataforma orca --pasta <worktree>`, **rodada numa
+aba de shell do Orca** (o `ORCA_CLI_COMMAND` é definido pelo Orca nas abas de shell dele; num terminal
+comum ele não existe). A CLI do Orca vem do `ORCA_CLI_COMMAND` (só caminho absoluto) ou de
+`~/.orca/cli/bin/orca`, nunca do PATH: o wrapper não está no PATH de um terminal comum. Sem nenhum
+dos dois, a fumaça para e manda rodar numa aba de shell do Orca. Antes de rodar, confira que a pasta
+não tem `orca.yaml` (`ls -la <worktree>/orca.yaml` deve dizer `No such file or directory`); se tiver, a
+fumaça recusa registrar a pasta e você deve olhar o conteúdo do arquivo antes de qualquer outra coisa.
+A tabela, o código de saída e os arquivos em `.orquestra/fumaca/` são os mesmos do tmux; para
+assistir, abra a pasta na lista de espaços do Orca.
 
 No GitHub, o workflow `.github/workflows/testes.yml` roda as quatro suítes a cada push na `main` e
 a cada pull request, em Linux e em Windows, com `node` e `bash` presentes (e `tmux` no Linux). No Windows ficam pulados os casos que dependem do

@@ -21,6 +21,11 @@ ESPERA_DE_PRONTO_S = 30.0
 class Janelas:
     def __init__(self, amb):
         self.amb = amb
+        # (janela, rodada) que já tiveram a digitação recusada: o evento sai uma vez por rodada.
+        # Fica em memória (decisão de 07/12): depois de um reinício o evento pode repetir.
+        # (window, round) whose typing was already refused: the event goes out once per round.
+        # Kept in memory (decision of Dec 7): after a restart the event may repeat.
+        self._bloqueadas = set()
 
     def preparar_rodada(self, chave, agente, no, tarefa, worktree, faixa, motivo,
                         relatorios=(), conflitos=(), resposta=None):
@@ -130,7 +135,9 @@ class Janelas:
         if not amb.adaptador.pronto(janela["ident"], ESPERA_DE_PRONTO_S):
             return False
         self._iniciar_acao("digitar", job)
-        amb.adaptador.digitar(janela["ident"], job["linha"])
+        if not amb.adaptador.digitar(janela["ident"], job["linha"]):
+            self._digitacao_recusada(job)
+            return False
         job["linha"] = None
         janela["momento"] = amb.relogio.agora()
         amb.d["acao"] = None
@@ -138,6 +145,22 @@ class Janelas:
                    tarefa=job["tarefa"], rodada=job["rodada"])
         amb.salvar()
         return True
+
+    def _digitacao_recusada(self, job):
+        """A plataforma recusou (o Orca com um menu na tela): a linha fica pendente e a marca de ação
+        sai, porque nada foi digitado. O prazo do nó continua contando e chama o usuário se a tela
+        não liberar.
+        The platform refused (Orca with a menu on screen): the line stays pending and the action
+        mark goes, because nothing was typed. The node deadline keeps counting and calls the user
+        if the screen does not clear."""
+        amb = self.amb
+        amb.d["acao"] = None
+        chave = (job["janela"], job["rodada"])
+        if chave not in self._bloqueadas:
+            self._bloqueadas.add(chave)
+            amb.evento("janela_bloqueada", janela=job["janela"], no=job["no"], agente=job["agente"],
+                       tarefa=job["tarefa"], rodada=job["rodada"])
+        amb.salvar()
 
     def fechar(self, chave):
         """Fecha a janela aberta; uma janela já fechada ou nunca aberta não é erro (R15).
