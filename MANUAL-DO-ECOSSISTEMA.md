@@ -789,10 +789,11 @@ A configuração da máquina versionada (`maquina/`) tem a suíte própria, com 
 da raiz com `python3 -m unittest discover -s maquina/tests -v` (`py -3` no Windows). Os 32 do
 `agentes.bash` (atalhos e `gitc`) usam o `git` e precisam do `bash`; sem o `bash`, ficam pulados.
 
-O catálogo, os perfis e o protocolo de entrega da Orquestração v2 (`roteador/`) ficam na suíte própria, com 547 casos, rodada
+O catálogo, os perfis e o protocolo de entrega da Orquestração v2 (`roteador/`) ficam na suíte própria, com 727 casos, rodada
 a partir da raiz com `python3 -m unittest discover -s roteador/tests -t . -v` (`py -3` no Windows). O
-`-t .` é necessário porque a prova da linha de shell importa o `agentes.bash` e a base de testes da
-`maquina/`, e ela precisa do `bash`. A pasta traz o catálogo de agentes, a montagem do texto e da linha de comando de cada um, o protocolo
+`-t .` é necessário porque a prova da linha de shell usa a base de testes da `maquina/`, e ela
+precisa do `bash`. Os casos do adaptador tmux que usam o tmux de verdade (socket e pasta de sockets
+temporários, nunca o seu servidor de sempre) pulam sem o `tmux` no PATH e no Windows. A pasta traz o catálogo de agentes, a montagem do texto e da linha de comando de cada um, o protocolo
 de entrega (a limpeza de texto, os nós que recebem entrega e a leitura e validação do JSON do agente)
 e o núcleo do roteador (decisões, estado e retomada): escrita segura em pasta de agente, estado da
 issue fora da caixa, o grafo como dado (`grafo.toml`), as mensagens, as interfaces e o núcleo com o
@@ -804,11 +805,42 @@ junção com o Integrador, o fechamento das janelas, a pergunta da documentaçã
 Em qualquer pergunta, "parar" encerra o `rodar()` com as janelas como estão, e rodar de novo
 continua do mesmo ponto; um `Roteador` novo, criado do estado gravado, retoma a issue, e uma ação
 iniciada e não confirmada ou uma janela morta sem entrega chamam você em vez de se repetir às
-cegas. O roteador ainda não abre janela de verdade (2d-5) nem mexe em git ou roda o Gate de verdade
-(2d-6): tudo isso entra por interface e é provado com falsos.
+cegas. O roteador já abre janela de verdade pelo tmux (2d-5a; o Orca entra no 2d-5b), mas ainda não
+mexe em git nem roda o Gate de verdade (2d-6): isso entra por interface e é provado com falsos.
 `python3 -m roteador.linha <agente> ...` mostra a linha de um agente.
 
+**Como o roteador abre um agente (2d-5a).** A linha chama o `ai-jail` pelo caminho absoluto, com
+`--no-save-config` (a abertura nunca grava perfil) e, só na raiz de uma worktree ligada, `--worktree`;
+quem decide isso é o roteador, lendo arquivos, sem rodar `git` fora da caixa. O `ai-jail`, o `tmux` e
+o `orca` só são usados depois de conferidos: fora das pastas que a caixa grava e sem escrita para
+grupo ou outros. Antes de abrir, o roteador roda `ai-jail status --json` na pasta: sem perfil, sem o
+login do programa marcado ou com GitHub, SSH ou rede aberta, ele não abre nada e diz para rodar
+`ai-jail configure <programa>` ali. No Antigravity, o `agent.md` é gravado em
+`~/.gemini/config/agents` sem seguir link e conferido pelo resumo (sha256) logo antes de abrir; se
+mudou, o roteador para (um agente mexeu no papel de outro).
+
+**Toda reabertura é sessão nova (D1).** Um executor fechado que recebe volta, ou uma janela que caiu,
+abre o agente do zero, com rodada nova: a instrução e os relatórios já vão em arquivo. O roteador não
+lê ID de sessão do Codex nem do Antigravity (ficam em `~/.codex` e `~/.gemini`, pastas que a caixa
+grava); o `--session-id` do Claude é novo a cada abertura e serve só para rastreio.
+
+**Assistir aos agentes no tmux.** O roteador usa um servidor tmux só dele, com uma sessão por issue
+(`<repo>-<issue>`) e uma janela por agente. Em outro terminal: `tmux -L fuzkrigo-roteador attach -t
+<repo>-<issue>` (troque de janela com `Ctrl-b n`; saia sem fechar nada com `Ctrl-b d`). O servidor lê o
+seu `~/.tmux.conf` (teclas e mouse), mas desliga por cima título de janela, área de transferência
+(OSC 52) e passagem de escape: um agente não consegue mexer no seu terminal por ali. A janela de quem
+morreu fica na tela até o roteador fechá-la. Não digite na janela de um agente enquanto o roteador
+trabalha.
+
+**Fumaça.** `python3 -m roteador.fumaca --plataforma tmux --pasta <worktree>` (o `orquestra-teste`
+tem perfil para os três programas) abre um agente de cada CLI (Claude Sonnet, Codex e Antigravity),
+pede um arquivo, espera, digita a segunda linha, espera o segundo arquivo e fecha. Sai 0 só se toda
+etapa de todo agente passou, e imprime uma tabela (abriu, entrega 1, pronto, digitou, entrega 2,
+fechou). Rode fora da caixa, depois de conferir o código: ele fala com agentes de verdade. Os
+arquivos ficam em `.orquestra/fumaca/` da pasta, com um id da execução no nome. Para assistir, em
+outro terminal: `tmux -L fuzkrigo-roteador attach -t <repo>-fumaca`.
+
 No GitHub, o workflow `.github/workflows/testes.yml` roda as quatro suítes a cada push na `main` e
-a cada pull request, em Linux e em Windows, com `node` e `bash` presentes, então nenhum caso fica
-pulado. Ele é o CI deste repositório e não se confunde com o `references/github/workflows/ci.yml`,
+a cada pull request, em Linux e em Windows, com `node` e `bash` presentes (e `tmux` no Linux). No Windows ficam pulados os casos que dependem do
+tmux e do modo POSIX dos arquivos, que só existem no WSL. Ele é o CI deste repositório e não se confunde com o `references/github/workflows/ci.yml`,
 que é o modelo copiado para cada projeto em A3.
