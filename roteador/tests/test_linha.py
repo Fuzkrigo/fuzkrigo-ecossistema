@@ -31,7 +31,7 @@ class ComandoDeLinha(unittest.TestCase):
         self.addCleanup(pasta.cleanup)
         self.pasta = Path(pasta.name).resolve()
         self.textos = self.pasta / "estado" / "medicao"
-        self.agentes_agy = self.pasta / "gemini" / "agents"
+        self.agent_md = self.pasta / ".gemini" / "config" / "agents" / "fuzkrigo-docstrings" / "agent.md"
         ambiente = {"HOME": self.pasta.as_posix(), "USERPROFILE": str(self.pasta)}
         patcher = mock.patch.dict(os.environ, ambiente)
         patcher.start()
@@ -96,15 +96,14 @@ class ComandoDeLinha(unittest.TestCase):
         self.assertEqual(codigo, 0)
         self.assertIn("--agent fuzkrigo-docstrings", saida)
         self.assertFalse(self.textos.exists())
-        self.assertFalse(self.agentes_agy.exists())
+        self.assertFalse(self.agent_md.exists())
         self.assertEqual([p.name for p in self.pasta.iterdir()], [])
 
-    def test_antigravity_com_pasta_de_agentes_grava_o_agent_md(self):
-        codigo, saida, _ = self.comum("docstrings", "--pasta-agentes-agy", self.agentes_agy.as_posix())
+    def test_antigravity_com_gravar_agente_agy_grava_o_agent_md_na_home(self):
+        codigo, saida, _ = self.comum("docstrings", "--gravar-agente-agy")
         self.assertEqual((codigo, saida.count("\n")), (0, 1))
-        arquivo = self.agentes_agy / "fuzkrigo-docstrings" / "agent.md"
         agente = catalogo.carregar(RAIZ)["docstrings"]
-        self.assertEqual(arquivo.read_text(encoding="utf-8"),
+        self.assertEqual(self.agent_md.read_text(encoding="utf-8"),
                          perfis.arquivo_de_agente_agy(agente, RAIZ))
 
     def test_argumentos_invalidos_saem_com_2_e_mensagem_no_stderr(self):

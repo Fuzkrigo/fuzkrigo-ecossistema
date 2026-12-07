@@ -20,7 +20,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from roteador import papel
+from roteador import escrita, papel
 from roteador.catalogo import tem_controle
 
 # \x1f nunca passa pela validação do prompt, então o marcador não colide com ele.
@@ -292,9 +292,18 @@ def arquivo_de_agente_agy(agente, raiz):
     return cabecalho + papel.texto_do_papel(agente, raiz) + "\n"
 
 
-def gravar_agente_agy(agente, raiz, pasta_agentes):
-    """Grava <pasta_agentes>/fuzkrigo-<chave>/agent.md de forma atômica; devolve o sha256.
-    Writes <pasta_agentes>/fuzkrigo-<key>/agent.md atomically; returns the sha256."""
-    conteudo = arquivo_de_agente_agy(agente, raiz)
-    destino = Path(pasta_agentes) / f"fuzkrigo-{agente.chave}" / "agent.md"
-    return _gravar_atomico(destino, conteudo.encode("utf-8"))
+def partes_do_agente_agy(agente):
+    """Os componentes do `agent.md` do agente, a partir da home / The agent's `agent.md` components, from home."""
+    if agente.cli != "agy":
+        raise PerfilInvalido(f"agente '{agente.chave}': só o Antigravity tem agent.md")
+    return (".gemini", "config", "agents", f"fuzkrigo-{agente.chave}", "agent.md")
+
+
+def gravar_agente_agy(agente, raiz, home):
+    """Grava `home/.gemini/config/agents/fuzkrigo-<chave>/agent.md` sem seguir link e devolve o sha256.
+    `~/.gemini` é pasta que a caixa grava: a descida a partir da home recusa link em qualquer componente.
+    Writes `home/.gemini/config/agents/fuzkrigo-<key>/agent.md` without following links and returns the sha256.
+    `~/.gemini` is a folder the jail writes to: the descent from home refuses a link in any component."""
+    dados = arquivo_de_agente_agy(agente, raiz).encode("utf-8")
+    escrita.gravar_bytes(home, partes_do_agente_agy(agente), dados)
+    return hashlib.sha256(dados).hexdigest()

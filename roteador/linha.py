@@ -28,7 +28,10 @@ def _parser():
     parser.add_argument("--tarefa")
     parser.add_argument("--rodada", required=True, type=int)
     parser.add_argument("--pasta-textos", required=True, type=Path)
-    parser.add_argument("--pasta-agentes-agy", type=Path)
+    parser.add_argument(
+        "--gravar-agente-agy", action="store_true",
+        help="grava o agent.md do Antigravity em ~/.gemini/config/agents (sem seguir link)",
+    )
     return parser
 
 
@@ -50,8 +53,8 @@ def _gerar(args):
     textos = {}
     if agente.cli != "agy":
         textos = perfis.gravar_texto_do_papel(agente, contexto, papel.texto_do_papel(agente, RAIZ))
-    elif args.pasta_agentes_agy is not None:
-        perfis.gravar_agente_agy(agente, RAIZ, args.pasta_agentes_agy)
+    elif args.gravar_agente_agy:
+        perfis.gravar_agente_agy(agente, RAIZ, Path.home())
     ai_jail = executaveis.resolver("ai-jail", Path.home())
     return perfis.linha_de_shell(argv, textos, ai_jail, False)
 
